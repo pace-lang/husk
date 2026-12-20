@@ -1,0 +1,48 @@
+/// Custom URI scheme registration and static directory serving for `Husk`.
+
+import husk.assets { HuskAsset, HuskSchemeRequest, readAssetFromDir }
+import husk.husk { Husk }
+
+/// Custom URI scheme and static directory serving extensions on `Husk`.
+export extension HuskSchemeExt on Husk {
+
+    /// Registers a custom URI scheme (for example `"app"`) served by `handler(path)`.
+    ///
+    /// Example URL: `app://localhost/index.html` invokes `handler("/index.html")`.
+    fn registerScheme(scheme: string, handler: (string) -> Result<HuskAsset, string>) -> Husk {
+        if self.isClosed() {
+            return self
+        }
+
+        let _ = self._schemeRequestHandlers.remove(scheme)
+        self._schemeHandlers[scheme] = handler
+        self._backend.registerScheme(scheme)
+        return self
+    }
+
+    /// Registers a custom URI scheme served by `handler(request)`, exposing `scheme`, `path`, `query`, and `uri`.
+    fn registerSchemeRequest(scheme: string, handler: (HuskSchemeRequest) -> Result<HuskAsset, string>) -> Husk {
+        if self.isClosed() {
+            return self
+        }
+
+        let _ = self._schemeHandlers.remove(scheme)
+        self._schemeRequestHandlers[scheme] = handler
+        self._backend.registerScheme(scheme)
+        return self
+    }
+
+    /// Serves static files from `rootDir` under a custom URI `scheme` (for example `"app"`).
+    fn serveDirectory(scheme: string, rootDir: string) -> Husk {
+        return self.registerScheme(scheme, (reqPath: string) -> Result<HuskAsset, string> => {
+            return readAssetFromDir(rootDir, reqPath, false)
+        })
+    }
+
+    /// Serves a Single-Page App (Vite/React/TanStack) from `rootDir`, falling back non-file routes to `spaEntry` (default `"/index.html"`).
+    fn serveSpaDirectory(scheme: string, rootDir: string, spaEntry: string = "index.html") -> Husk {
+        return self.registerScheme(scheme, (reqPath: string) -> Result<HuskAsset, string> => {
+            return readAssetFromDir(rootDir, reqPath, true, spaEntry)
+        })
+    }
+}

@@ -1,0 +1,301 @@
+/// Window geometry, state, and WebView navigation extensions on `Husk`.
+
+import husk.husk { Husk }
+import husk.types { HuskPosition, HuskSize }
+
+/// Window control and WebView navigation extensions on `Husk`.
+export extension HuskWindowExt on Husk {
+
+    /// Updates the window title.
+    fn setTitle(title: string) -> Husk {
+        if !self.isClosed() {
+            self._backend.setTitle(title)
+        }
+
+        return self
+    }
+
+    /// Updates the default window size in pixels.
+    fn setSize(width: int, height: int) -> Husk {
+        if !self.isClosed() {
+            self._backend.setSize(width, height)
+        }
+
+        return self
+    }
+
+    /// Enables or disables user window resizing.
+    fn setResizable(resizable: bool) -> Husk {
+        if !self.isClosed() {
+            self._backend.setResizable(resizable)
+        }
+
+        return self
+    }
+
+    /// Sets minimum window dimensions in pixels.
+    fn setMinSize(width: int, height: int) -> Husk {
+        if !self.isClosed() {
+            self._backend.setMinSize(width, height)
+        }
+
+        return self
+    }
+
+    /// Sets maximum window dimensions in pixels.
+    fn setMaxSize(width: int, height: int) -> Husk {
+        if !self.isClosed() {
+            self._backend.setMaxSize(width, height)
+        }
+
+        return self
+    }
+
+    /// Returns the current window size in pixels.
+    fn getSize() -> HuskSize {
+        if self.isClosed() {
+            return HuskSize(width: 0, height: 0)
+        }
+
+        return self._backend.getSize()
+    }
+
+    /// Moves the window to screen coordinates `(x, y)`.
+    fn setPosition(x: int, y: int) -> Husk {
+        if !self.isClosed() {
+            self._backend.setPosition(x, y)
+        }
+
+        return self
+    }
+
+    /// Returns the current window top-left position on screen.
+    fn getPosition() -> HuskPosition {
+        if self.isClosed() {
+            return HuskPosition(x: 0, y: 0)
+        }
+
+        return self._backend.getPosition()
+    }
+
+    /// Shows or hides native window decorations (titlebar and borders).
+    fn setDecorated(decorated: bool) -> Husk {
+        if !self.isClosed() {
+            self._backend.setDecorated(decorated)
+        }
+
+        return self
+    }
+
+    /// Sets the window icon from an image file path.
+    fn setIcon(path: string) -> Husk {
+        if !self.isClosed() {
+            self._backend.setIcon(path)
+        }
+
+        return self
+    }
+
+    /// Maximizes the window.
+    fn maximize() -> Husk {
+        if !self.isClosed() {
+            self._backend.maximize()
+        }
+
+        return self
+    }
+
+    /// Restores the window from maximized state.
+    fn unmaximize() -> Husk {
+        if !self.isClosed() {
+            self._backend.unmaximize()
+        }
+
+        return self
+    }
+
+    /// Minimizes (iconifies) the window.
+    fn minimize() -> Husk {
+        if !self.isClosed() {
+            self._backend.minimize()
+        }
+
+        return self
+    }
+
+    /// Enters or exits fullscreen mode.
+    fn setFullscreen(fullscreen: bool) -> Husk {
+        if !self.isClosed() {
+            self._backend.setFullscreen(fullscreen)
+        }
+
+        return self
+    }
+
+    /// Centers the window on screen.
+    fn center() -> Husk {
+        if !self.isClosed() {
+            self._backend.center()
+        }
+
+        return self
+    }
+
+    /// Shows the window.
+    fn show() -> Husk {
+        if !self.isClosed() {
+            self._backend.show()
+        }
+
+        return self
+    }
+
+    /// Hides the window without destroying it.
+    fn hide() -> Husk {
+        if !self.isClosed() {
+            self._backend.hide()
+        }
+
+        return self
+    }
+
+    /// Brings the window to the front and requests input focus.
+    fn focus() -> Husk {
+        if !self.isClosed() {
+            self._backend.focus()
+        }
+
+        return self
+    }
+
+    /// Returns `true` if the window is currently maximized.
+    fn isMaximized() -> bool {
+        if self.isClosed() {
+            return false
+        }
+
+        return self._backend.isMaximized()
+    }
+
+    /// Returns `true` if the window is currently fullscreen.
+    fn isFullscreen() -> bool {
+        if self.isClosed() {
+            return false
+        }
+
+        return self._backend.isFullscreen()
+    }
+
+    /// Sets the WebView background color from a CSS color string (e.g. `"#0b1120"` or `"rgba(0,0,0,0)"`).
+    fn setBackgroundColor(color: string) -> Husk {
+        if !self.isClosed() {
+            self._backend.setBackgroundColor(color)
+        }
+
+        return self
+    }
+
+    /// Opens `url` in the system's default browser/handler.
+    fn openExternal(url: string) -> bool {
+        if self.isClosed() {
+            return false
+        }
+
+        return self._backend.openExternal(url)
+    }
+
+    /// Navigates the WebView to `url`.
+    fn navigate(url: string) -> Husk {
+        if !self.isClosed() {
+            self._backend.navigate(url)
+        }
+
+        return self
+    }
+
+    /// Loads raw HTML content directly into the WebView.
+    fn setHtml(html: string) -> Husk {
+        return self.setHtmlWithBase(html, "http://localhost/")
+    }
+
+    /// Loads raw HTML content directly into the WebView with an explicit base URL.
+    fn setHtmlWithBase(html: string, baseUrl: string) -> Husk {
+        if !self.isClosed() {
+            self._backend.setHtml(html, baseUrl)
+        }
+
+        return self
+    }
+
+    /// Reloads the current page.
+    fn reload() -> Husk {
+        if !self.isClosed() {
+            self._backend.reload()
+        }
+
+        return self
+    }
+
+    /// Navigates back in WebView history if possible.
+    fn goBack() -> Husk {
+        if !self.isClosed() {
+            self._backend.goBack()
+        }
+
+        return self
+    }
+
+    /// Navigates forward in WebView history if possible.
+    fn goForward() -> Husk {
+        if !self.isClosed() {
+            self._backend.goForward()
+        }
+
+        return self
+    }
+
+    /// Stops any active page load.
+    fn stopLoading() -> Husk {
+        if !self.isClosed() {
+            self._backend.stopLoading()
+        }
+
+        return self
+    }
+
+    /// Returns `true` if the WebView can navigate back.
+    fn canGoBack() -> bool {
+        if self.isClosed() {
+            return false
+        }
+
+        return self._backend.canGoBack()
+    }
+
+    /// Returns `true` if the WebView can navigate forward.
+    fn canGoForward() -> bool {
+        if self.isClosed() {
+            return false
+        }
+
+        return self._backend.canGoForward()
+    }
+
+    /// Returns the current page title reported by the WebView.
+    fn getTitle() -> string {
+        if self.isClosed() {
+            return ""
+        }
+
+        return self._backend.getTitle()
+    }
+
+    /// Returns the current URL loaded in the WebView.
+    fn getUrl() -> string {
+        if self.isClosed() {
+            return ""
+        }
+
+        return self._backend.getUrl()
+    }
+}

@@ -1,0 +1,167 @@
+/// Loads `[tool.husk]` and `[tool.husk.build]` configuration from `pace.toml`.
+
+import husk.assets { HuskAsset, readAssetFromDir }
+import husk.config { HuskConfig }
+import husk.husk { Husk }
+import husk.scheme
+import husk.window
+import std.toml as toml
+import std.toml { TomlValue }
+
+/// Frontend build & dev-server configuration from `[tool.husk.build]`.
+export class HuskBuildConfig {
+    var devUrl: string
+    var frontendDist: string
+    var spaEntry: string
+    var scheme: string
+    var beforeDevCommand: string
+    var beforeBuildCommand: string
+
+    fn init(devUrl: string = "", frontendDist: string = "dist", spaEntry: string = "index.html", scheme: string = "app", beforeDevCommand: string = "", beforeBuildCommand: string = "") {
+        self.devUrl = devUrl
+        self.frontendDist = frontendDist
+        self.spaEntry = spaEntry
+        self.scheme = scheme
+        self.beforeDevCommand = beforeDevCommand
+        self.beforeBuildCommand = beforeBuildCommand
+    }
+}
+
+/// Combined window + frontend configuration loaded from `pace.toml`.
+export class HuskManifest {
+    var window: HuskConfig
+    var build: HuskBuildConfig
+
+    fn init(window: HuskConfig = HuskConfig(), build: HuskBuildConfig = HuskBuildConfig()) {
+        self.window = window
+        self.build = build
+    }
+
+    /// Loads `[tool.husk]` (or top-level `[husk]`) from a `pace.toml` file.
+    static fn load(path: string = "pace.toml") -> Result<HuskManifest, string> {
+        let doc = toml.read(path)?
+        return _manifestFromToml(doc)
+    }
+
+    /// Parses `[tool.husk]` (or top-level `[husk]`) from raw TOML text.
+    static fn parse(rawToml: string) -> Result<HuskManifest, string> {
+        let doc = toml.parse(rawToml)?
+        return _manifestFromToml(doc)
+    }
+}
+
+fn _tblGet(tbl: Map<string, TomlValue>, key: string) -> TomlValue? {
+    return tbl.get(key)
+}
+
+fn _strOr(tbl: Map<string, TomlValue>, key: string, fallback: string) -> string {
+    let v = _tblGet(tbl, key)
+
+    if v != null {
+        return v!.asString() ?? fallback
+    }
+
+    return fallback
+}
+
+fn _intOr(tbl: Map<string, TomlValue>, key: string, fallback: int) -> int {
+    let v = _tblGet(tbl, key)
+
+    if v != null {
+        return v!.asInt() ?? fallback
+    }
+
+    return fallback
+}
+
+fn _boolOr(tbl: Map<string, TomlValue>, key: string, fallback: bool) -> bool {
+    let v = _tblGet(tbl, key)
+
+    if v != null {
+        return v!.asBool() ?? fallback
+    }
+
+    return fallback
+}
+
+fn _resolveHuskSection(root: Map<string, TomlValue>) -> Map<string, TomlValue>? {
+    let toolVal = root.get("tool")
+
+    if toolVal != null {
+        let toolTbl = toolVal!.asTable()
+
+        if toolTbl != null {
+            let huskVal = toolTbl!.get("husk")
+
+            if huskVal != null {
+                let huskTbl = huskVal!.asTable()
+
+                if huskTbl != null {
+                    return huskTbl!
+                }
+            }
+        }
+    }
+
+    let directVal = root.get("husk")
+
+    if directVal != null {
+        return directVal!.asTable()
+    }
+
+    return null
+}
+
+fn _manifestFromToml(doc: TomlValue) -> Result<HuskManifest, string> {
+    let rootOpt = doc.asTable()
+
+    if rootOpt == null {
+        return error("Expected TOML table at root of manifest")
+    }
+
+    let huskOpt = _resolveHuskSection(rootOpt!)
+
+    if huskOpt == null {
+        return ok(HuskManifest())
+    }
+
+    let tbl = huskOpt!
+    let cfg = HuskConfig(_strOr(tbl, "title", "Husk App"), _intOr(tbl, "width", 1024), _intOr(tbl, "height", 768), _intOr(tbl, "minWidth", 0), _intOr(tbl, "minHeight", 0), _boolOr(tbl, "resizable", true), _boolOr(tbl, "decorated", true), _boolOr(tbl, "maximized", false), _boolOr(tbl, "fullscreen", false), _boolOr(tbl, "centered", false), _boolOr(tbl, "devTools", false), _strOr(tbl, "userAgent", ""), _strOr(tbl, "initScript", ""), _strOr(tbl, "backgroundColor", ""), _strOr(tbl, "icon", ""), _boolOr(tbl, "openExternalLinks", true))
+
+    var buildCfg = HuskBuildConfig()
+    let buildVal = tbl.get("build")
+
+    if buildVal != null {
+        let buildTblOpt = buildVal!.asTable()
+
+        if buildTblOpt != null {
+            let bt = buildTblOpt!
+            buildCfg = HuskBuildConfig(_strOr(bt, "devUrl", ""), _strOr(bt, "frontendDist", "dist"), _strOr(bt, "spaEntry", "index.html"), _strOr(bt, "scheme", "app"), _strOr(bt, "beforeDevCommand", ""), _strOr(bt, "beforeBuildCommand", ""))
+        }
+    }
+
+    return ok(HuskManifest(cfg, buildCfg))
+}
+
+/// Manifest-driven frontend serving extensions on `Husk`.
+export extension HuskManifestExt on Husk {
+
+    /// Serves the configured frontend (`devUrl` when `useDevServer` is `true`, otherwise `frontendDist` over `scheme://localhost/`).
+    fn openApp(manifest: HuskManifest, useDevServer: bool) -> Husk {
+        let b = manifest.build
+
+        if useDevServer && !b.devUrl.isEmpty {
+            return self.navigate(b.devUrl)
+        }
+
+        let distDir = b.frontendDist
+        let entry = b.spaEntry
+        let scheme = b.scheme
+
+        let _ = self.registerScheme(scheme, (reqPath: string) -> Result<HuskAsset, string> => {
+            return readAssetFromDir(distDir, reqPath, true, entry)
+        })
+
+        return self.navigate("${scheme}://localhost/")
+    }
+}

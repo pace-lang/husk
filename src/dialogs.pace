@@ -1,0 +1,93 @@
+/// Native file/message dialogs and clipboard extensions on `Husk`.
+
+import husk.husk { Husk }
+import husk.types { HuskFileFilter }
+
+/// Native file picker, message dialog, and clipboard extensions on `Husk`.
+export extension HuskDialogExt on Husk {
+
+    /// Opens a native file picker dialog and returns the selected path, or `null` if cancelled.
+    fn openFileDialog(title: string) -> string? {
+        return self.openFileDialogWithFilters(title, [])
+    }
+
+    /// Opens a native file picker dialog with extension filters and returns the selected path, or `null`.
+    fn openFileDialogWithFilters(title: string, filters: List<HuskFileFilter>) -> string? {
+        if self.isClosed() {
+            return null
+        }
+
+        return self._backend.openFileDialog(title, filters)
+    }
+
+    /// Opens a native multi-file picker dialog and returns all selected paths (empty if cancelled).
+    fn openFilesDialog(title: string) -> List<string> {
+        return self.openFilesDialogWithFilters(title, [])
+    }
+
+    /// Opens a native multi-file picker dialog with extension filters and returns all selected paths.
+    fn openFilesDialogWithFilters(title: string, filters: List<HuskFileFilter>) -> List<string> {
+        if self.isClosed() {
+            return []
+        }
+
+        return self._backend.openFilesDialog(title, filters)
+    }
+
+    /// Opens a native folder picker dialog and returns the selected directory path, or `null` if cancelled.
+    fn openFolderDialog(title: string) -> string? {
+        if self.isClosed() {
+            return null
+        }
+
+        return self._backend.openFolderDialog(title)
+    }
+
+    /// Opens a native save-file dialog and returns the chosen path, or `null` if cancelled.
+    fn saveFileDialog(title: string, defaultName: string) -> string? {
+        return self.saveFileDialogWithFilters(title, defaultName, [])
+    }
+
+    /// Opens a native save-file dialog with extension filters and returns the chosen path, or `null`.
+    fn saveFileDialogWithFilters(title: string, defaultName: string, filters: List<HuskFileFilter>) -> string? {
+        if self.isClosed() {
+            return null
+        }
+
+        return self._backend.saveFileDialog(title, defaultName, filters)
+    }
+
+    /// Shows a native modal alert dialog (`kind`: `"info"`, `"warning"`, or `"error"`).
+    fn alertDialog(title: string, message: string, kind: string) -> Unit {
+        if !self.isClosed() {
+            self._backend.alertDialog(title, message, kind)
+        }
+    }
+
+    /// Shows a native Yes/No confirmation dialog and returns `true` if the user chose Yes.
+    fn confirmDialog(title: string, message: string) -> bool {
+        if self.isClosed() {
+            return false
+        }
+
+        return self._backend.confirmDialog(title, message)
+    }
+
+    /// Writes `text` to the system clipboard.
+    fn setClipboard(text: string) -> Husk {
+        if !self.isClosed() {
+            self._backend.setClipboard(text)
+        }
+
+        return self
+    }
+
+    /// Reads plain text from the system clipboard, or `null` if unavailable.
+    fn getClipboard() -> string? {
+        if self.isClosed() {
+            return null
+        }
+
+        return self._backend.getClipboard()
+    }
+}

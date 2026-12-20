@@ -1,0 +1,82 @@
+/// Platform-neutral backend abstraction (`HuskBackend`) for `Husk`.
+
+import husk.assets { HuskAsset, HuskSchemeRequest }
+import husk.types { HuskFileFilter, HuskPosition, HuskSize }
+
+/// Platform-independent callbacks invoked by a `HuskBackend` into `Husk`.
+export class HuskBackendCallbacks {
+    var onScriptMessage: (string) -> Unit
+    var onTitleChanged: (string) -> Unit
+    var onNewWindow: (string) -> Unit
+    var onClosed: () -> Unit
+    var onSchemeRequest: (HuskSchemeRequest) -> Result<HuskAsset, string>
+
+    fn init(
+        onScriptMessage: (string) -> Unit,
+        onTitleChanged: (string) -> Unit,
+        onNewWindow: (string) -> Unit,
+        onClosed: () -> Unit,
+        onSchemeRequest: (HuskSchemeRequest) -> Result<HuskAsset, string>,
+    ) {
+        self.onScriptMessage = onScriptMessage
+        self.onTitleChanged = onTitleChanged
+        self.onNewWindow = onNewWindow
+        self.onClosed = onClosed
+        self.onSchemeRequest = onSchemeRequest
+    }
+}
+
+/// Platform backend contract implemented by OS WebView backends (e.g. Linux WebKitGTK, macOS WKWebView, Windows WebView2).
+export trait HuskBackend {
+    fn runLoop() -> Unit
+    fn terminate() -> Unit
+    fn isClosed() -> bool
+    fn dispatch(task: () -> Unit) -> Unit
+
+    fn setTitle(title: string) -> Unit
+    fn setSize(width: int, height: int) -> Unit
+    fn setMinSize(width: int, height: int) -> Unit
+    fn setMaxSize(width: int, height: int) -> Unit
+    fn getSize() -> HuskSize
+    fn setPosition(x: int, y: int) -> Unit
+    fn getPosition() -> HuskPosition
+    fn setResizable(resizable: bool) -> Unit
+    fn setDecorated(decorated: bool) -> Unit
+    fn setIcon(path: string) -> Unit
+    fn maximize() -> Unit
+    fn unmaximize() -> Unit
+    fn minimize() -> Unit
+    fn setFullscreen(fullscreen: bool) -> Unit
+    fn center() -> Unit
+    fn show() -> Unit
+    fn hide() -> Unit
+    fn focus() -> Unit
+    fn isMaximized() -> bool
+    fn isFullscreen() -> bool
+    fn setBackgroundColor(color: string) -> Unit
+    fn openExternal(url: string) -> bool
+
+    fn navigate(url: string) -> Unit
+    fn setHtml(html: string, baseUrl: string) -> Unit
+    fn reload() -> Unit
+    fn goBack() -> Unit
+    fn goForward() -> Unit
+    fn stopLoading() -> Unit
+    fn canGoBack() -> bool
+    fn canGoForward() -> bool
+    fn getTitle() -> string
+    fn getUrl() -> string
+
+    fn eval(js: string) -> Result<Unit, string>
+    fn addInitScript(js: string) -> Unit
+    fn registerScheme(scheme: string) -> Unit
+
+    fn openFileDialog(title: string, filters: List<HuskFileFilter>) -> string?
+    fn openFilesDialog(title: string, filters: List<HuskFileFilter>) -> List<string>
+    fn openFolderDialog(title: string) -> string?
+    fn saveFileDialog(title: string, defaultName: string, filters: List<HuskFileFilter>) -> string?
+    fn alertDialog(title: string, message: string, kind: string) -> Unit
+    fn confirmDialog(title: string, message: string) -> bool
+    fn setClipboard(text: string) -> Unit
+    fn getClipboard() -> string?
+}

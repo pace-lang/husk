@@ -1,0 +1,11 @@
+[package]
+name = "husk"
+version = "0.1.0"
+description = "Lightweight cross-platform desktop WebView framework for Pace"
+license = "MIT"
+authors = ["Pace Team"]
+repository = "https://github.com/pace-lang/husk"
+keywords = ["desktop", "gui", "webview", "cross-platform", "ipc"]
+
+[environment]
+sdk = ">=0.3.0"

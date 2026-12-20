@@ -1,0 +1,10 @@
+version = 1
+
+[packages.husk]
+version = "0.1.0"
+source = "local+.."
+
+[packages.sqlite]
+version = "0.3.0"
+source = "registry"
+checksum = "de932647bdcc0f03aaacfa3bbd9d3321f78c76b7690329795093da965ff508e5"

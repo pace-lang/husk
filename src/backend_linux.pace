@@ -1,0 +1,1345 @@
+/// Linux GTK3 + WebKitGTK implementation of `HuskBackend`.
+
+import husk.assets { HuskAsset, HuskSchemeRequest }
+import husk.backend { HuskBackend, HuskBackendCallbacks }
+import husk.config { HuskConfig }
+import husk.ffi {
+    g_bytes_new,
+    g_bytes_unref,
+    g_cclosure_new,
+    g_error_free,
+    g_error_new_literal,
+    g_free,
+    g_free_cstr,
+    g_idle_add,
+    g_malloc,
+    g_memory_input_stream_new_from_bytes,
+    g_mutex_init,
+    g_mutex_lock,
+    g_mutex_unlock,
+    g_object_unref,
+    g_quark_from_string,
+    g_set_application_name,
+    g_set_prgname,
+    g_signal_connect_closure,
+    g_signal_connect_data,
+    g_signal_connect_object,
+    g_slist_free,
+    g_slist_length,
+    g_slist_nth_data,
+    gdk_atom_intern,
+    gdk_rgba_parse,
+    gtk_clipboard_get,
+    gtk_clipboard_set_text,
+    gtk_clipboard_wait_for_text,
+    gtk_container_add,
+    gtk_dialog_run,
+    gtk_file_chooser_add_filter,
+    gtk_file_chooser_get_filename,
+    gtk_file_chooser_get_filenames,
+    gtk_file_chooser_native_new,
+    gtk_file_chooser_set_current_name,
+    gtk_file_chooser_set_do_overwrite_confirmation,
+    gtk_file_chooser_set_select_multiple,
+    gtk_file_filter_add_pattern,
+    gtk_file_filter_new,
+    gtk_file_filter_set_name,
+    gtk_init_check,
+    gtk_main,
+    gtk_main_level,
+    gtk_main_quit,
+    gtk_message_dialog_new,
+    gtk_native_dialog_destroy,
+    gtk_native_dialog_run,
+    gtk_show_uri_on_window,
+    gtk_widget_destroy,
+    gtk_widget_hide,
+    gtk_widget_set_size_request,
+    gtk_widget_show_all,
+    gtk_window_fullscreen,
+    gtk_window_get_position,
+    gtk_window_get_size,
+    gtk_window_iconify,
+    gtk_window_is_maximized,
+    gtk_window_maximize,
+    gtk_window_move,
+    gtk_window_new,
+    gtk_window_present,
+    gtk_window_set_decorated,
+    gtk_window_set_default_size,
+    gtk_window_set_geometry_hints,
+    gtk_window_set_icon_from_file,
+    gtk_window_set_position,
+    gtk_window_set_resizable,
+    gtk_window_set_title,
+    gtk_window_unfullscreen,
+    gtk_window_unmaximize,
+    jsc_value_to_string,
+    webkit_javascript_result_get_js_value,
+    webkit_navigation_action_get_request,
+    webkit_navigation_policy_decision_get_navigation_action,
+    webkit_policy_decision_ignore,
+    webkit_settings_set_enable_developer_extras,
+    webkit_settings_set_user_agent,
+    webkit_uri_request_get_uri,
+    webkit_uri_scheme_request_finish,
+    webkit_uri_scheme_request_finish_error,
+    webkit_uri_scheme_request_get_path,
+    webkit_uri_scheme_request_get_scheme,
+    webkit_uri_scheme_request_get_uri,
+    webkit_uri_scheme_request_get_web_view,
+    webkit_user_content_manager_add_script,
+    webkit_user_content_manager_register_script_message_handler,
+    webkit_user_script_new,
+    webkit_user_script_unref,
+    webkit_web_context_register_uri_scheme,
+    webkit_web_view_can_go_back,
+    webkit_web_view_can_go_forward,
+    webkit_web_view_evaluate_javascript,
+    webkit_web_view_get_context,
+    webkit_web_view_get_settings,
+    webkit_web_view_get_title,
+    webkit_web_view_get_uri,
+    webkit_web_view_get_user_content_manager,
+    webkit_web_view_go_back,
+    webkit_web_view_go_forward,
+    webkit_web_view_load_html,
+    webkit_web_view_load_uri,
+    webkit_web_view_new,
+    webkit_web_view_reload,
+    webkit_web_view_set_background_color,
+    webkit_web_view_stop_loading,
+}
+import husk.types { HuskFileFilter, HuskPosition, HuskSize }
+import std.env as env
+import std.io { File }
+
+fn _slugifyAppId(title: string) -> string {
+    let lower = title.trim().toLower()
+    var out = ""
+    var prevDash = true
+    var i = 0
+
+    while i < lower.byteLen {
+        let b = lower.byteAt(i)
+        let isAlnum = (b >= 97 && b <= 122) || (b >= 48 && b <= 57)
+
+        if isAlnum {
+            out = "${out}${lower.sliceBytes(i, i + 1)}"
+            prevDash = false
+        } else if !prevDash {
+            out = "${out}-"
+            prevDash = true
+        }
+
+        i = i + 1
+    }
+
+    while out.endsWith("-") {
+        out = out.sliceBytes(0, out.byteLen - 1)
+    }
+
+    if out.isEmpty {
+        return "husk-app"
+    }
+
+    return out
+}
+
+fn _resolveAbsIconPath(iconPath: string) -> string {
+    if iconPath.isEmpty {
+        return ""
+    }
+
+    if iconPath.startsWith("/") {
+        return iconPath
+    }
+
+    let cwdOpt = env.get("PWD")
+
+    if cwdOpt == null || cwdOpt!.isEmpty {
+        return iconPath
+    }
+
+    let cwd = cwdOpt!
+
+    if cwd.endsWith("/") {
+        return "${cwd}${iconPath}"
+    }
+
+    return "${cwd}/${iconPath}"
+}
+
+fn _registerWaylandDesktopIcon(appId: string, title: string, iconPath: string) -> Unit {
+    let absIcon = _resolveAbsIconPath(iconPath)
+
+    if absIcon.isEmpty || !File.exists(absIcon) {
+        return
+    }
+
+    let homeOpt = env.get("HOME")
+
+    if homeOpt == null || homeOpt!.isEmpty {
+        return
+    }
+
+    let desktopPath = "${homeOpt!}/.local/share/applications/${appId}.desktop"
+    let content = "[Desktop Entry]\nType=Application\nName=${title}\nIcon=${absIcon}\nStartupWMClass=${appId}\nNoDisplay=true\nTerminal=false\n"
+
+    if File.exists(desktopPath) {
+        let existing = File.readText(desktopPath) catch => ""
+
+        if existing == content {
+            return
+        }
+    }
+
+    let _ = File.writeText(desktopPath, content)
+}
+
+class _LinuxRuntimeState {
+    var backends: List<LinuxWebKitBackend>
+    var idleTasks: List<() -> Unit>
+    var registeredSchemes: Set<string>
+    var idleMutex: Ptr
+
+    fn init() {
+        self.backends = []
+        self.idleTasks = []
+        self.registeredSchemes = Set()
+        self.idleMutex = Ptr.zero()
+    }
+}
+
+let _lrt: _LinuxRuntimeState = _LinuxRuntimeState()
+var _gtkInitialized: bool = false
+
+let _IPC_BOOTSTRAP_JS = "(function() {\n    if (window.__huskReady) return;\n    window.__huskReady = true;\n    var nextId = 1;\n    var pending = {};\n    var listeners = {};\n    window.__huskResolve = function(id, value) {\n        var entry = pending[id];\n        if (!entry) return;\n        delete pending[id];\n        try { entry.resolve(JSON.parse(value)); } catch (_) { entry.resolve(value); }\n    };\n    window.__huskReject = function(id, err) {\n        var entry = pending[id];\n        if (!entry) return;\n        delete pending[id];\n        entry.reject(new Error(err));\n    };\n    window.__huskEvalReport = function(evalId, ok, val) {\n        var payload = JSON.stringify({ __evalId: evalId, ok: !!ok, value: val === undefined ? null : String(val) });\n        window.webkit.messageHandlers.husk.postMessage(payload);\n    };\n    window.husk = {\n        invoke: function(method, params) {\n            return new Promise(function(resolve, reject) {\n                var id = nextId++;\n                pending[id] = { resolve: resolve, reject: reject };\n                var payload = JSON.stringify({ id: id, method: method, params: params === undefined ? null : params });\n                window.webkit.messageHandlers.husk.postMessage(payload);\n            });\n        },\n        on: function(event, fn) {\n            if (!listeners[event]) listeners[event] = [];\n            listeners[event].push(fn);\n            return function() { window.husk.off(event, fn); };\n        },\n        once: function(event, fn) {\n            var unsub = window.husk.on(event, function(payload) {\n                unsub();\n                fn(payload);\n            });\n            return unsub;\n        },\n        off: function(event, fn) {\n            var list = listeners[event];\n            if (!list) return;\n            listeners[event] = list.filter(function(cb) { return cb !== fn; });\n        },\n        _emit: function(event, payload) {\n            var list = listeners[event];\n            if (!list) return;\n            for (var i = 0; i < list.length; i++) {\n                try { list[i](payload); } catch (_) {}\n            }\n        },\n        _emitRaw: function(event, payloadJson) {\n            var parsed;\n            try { parsed = JSON.parse(payloadJson); } catch (_) { return; }\n            window.husk._emit(event, parsed);\n        }\n    };\n})();\n"
+
+fn _ensureIdleMutex() -> Ptr {
+    if _lrt.idleMutex.isNull() {
+        unsafe {
+            let m = g_malloc(64.toU64())
+
+            if !m.isNull() {
+                g_mutex_init(m)
+                _lrt.idleMutex = m
+            }
+        }
+    }
+
+    return _lrt.idleMutex
+}
+
+fn _findByWindow(winPtr: Ptr) -> LinuxWebKitBackend? {
+    for b in _lrt.backends {
+        if b._window == winPtr {
+            return b
+        }
+    }
+
+    return null
+}
+
+fn _findByUcm(ucmPtr: Ptr) -> LinuxWebKitBackend? {
+    for b in _lrt.backends {
+        if b._ucm == ucmPtr {
+            return b
+        }
+    }
+
+    return null
+}
+
+fn _findByWebView(webViewPtr: Ptr) -> LinuxWebKitBackend? {
+    for b in _lrt.backends {
+        if b._webView == webViewPtr {
+            return b
+        }
+    }
+
+    return null
+}
+
+fn _applyWebViewBackground(webView: Ptr, color: string) -> bool {
+    if webView.isNull() || color.isEmpty {
+        return false
+    }
+
+    let rgba = unsafe {
+        g_malloc(32.toU64())
+    }
+
+    if rgba.isNull() {
+        return false
+    }
+
+    let parsed = unsafe {
+        gdk_rgba_parse(rgba, color.asCStr())
+    }.toInt()
+
+    if parsed != 0 {
+        unsafe {
+            webkit_web_view_set_background_color(webView, rgba)
+        }
+    }
+
+    unsafe {
+        g_free(rgba)
+    }
+
+    return parsed != 0
+}
+
+fn _applyFilters(dialog: Ptr, filters: List<HuskFileFilter>) -> Unit {
+    for f in filters {
+        unsafe {
+            let gf = gtk_file_filter_new()
+
+            if !gf.isNull() {
+                gtk_file_filter_set_name(gf, f.name.asCStr())
+
+                for pat in f.patterns {
+                    gtk_file_filter_add_pattern(gf, pat.asCStr())
+                }
+
+                gtk_file_chooser_add_filter(dialog, gf)
+            }
+        }
+    }
+}
+
+fn _runFileChooser(window: Ptr, title: string, action: int, defaultName: string, filters: List<HuskFileFilter>) -> string? {
+    let dialog = unsafe {
+        gtk_file_chooser_native_new(title.asCStr(), window, action.toI32(), Ptr.zero(), Ptr.zero())
+    }
+
+    if dialog.isNull() {
+        return null
+    }
+
+    _applyFilters(dialog, filters)
+
+    if action == 1 {
+        unsafe {
+            gtk_file_chooser_set_do_overwrite_confirmation(dialog, 1.toI32())
+
+            if !defaultName.isEmpty {
+                gtk_file_chooser_set_current_name(dialog, defaultName.asCStr())
+            }
+        }
+    }
+
+    let resp = unsafe {
+        gtk_native_dialog_run(dialog)
+    }.toInt()
+
+    var outPath: string? = null
+
+    if resp == -3 {
+        let cPath = unsafe {
+            gtk_file_chooser_get_filename(dialog)
+        }
+
+        if !cPath.isNull() {
+            unsafe {
+                outPath = cPath.toString()
+                g_free_cstr(cPath)
+            }
+        }
+    }
+
+    unsafe {
+        gtk_native_dialog_destroy(dialog)
+        g_object_unref(dialog)
+    }
+
+    return outPath
+}
+
+fn _finishSchemeError(request: Ptr, message: string) -> Unit {
+    unsafe {
+        let domain = g_quark_from_string("husk-uri-scheme".asCStr())
+        let gerr = g_error_new_literal(domain, 404.toI32(), message.asCStr())
+        webkit_uri_scheme_request_finish_error(request, gerr)
+        g_error_free(gerr)
+    }
+}
+
+fn _extractQuery(uri: string) -> string {
+    var s = uri
+    let hashIdx = s.indexOf("#")
+
+    if hashIdx >= 0 {
+        s = s.slice(0, hashIdx)
+    }
+
+    let qIdx = s.indexOf("?")
+
+    if qIdx < 0 {
+        return ""
+    }
+
+    return s.slice(qIdx + 1, s.len)
+}
+
+fn _onUriSchemeRequest(request: Ptr, _userData: Ptr) -> Unit {
+    let scheme = unsafe {
+        let cScheme = webkit_uri_scheme_request_get_scheme(request)
+
+        if cScheme.isNull() {
+            ""
+        } else {
+            cScheme.toString()
+        }
+    }
+
+    let path = unsafe {
+        let cPath = webkit_uri_scheme_request_get_path(request)
+
+        if cPath.isNull() {
+            "/"
+        } else {
+            cPath.toString()
+        }
+    }
+
+    let uri = unsafe {
+        let cUri = webkit_uri_scheme_request_get_uri(request)
+
+        if cUri.isNull() {
+            "${scheme}://localhost${path}"
+        } else {
+            cUri.toString()
+        }
+    }
+
+    let webView = unsafe {
+        webkit_uri_scheme_request_get_web_view(request)
+    }
+
+    let bOpt = if !webView.isNull() {
+        _findByWebView(webView)
+    } else {
+        null
+    }
+
+    if bOpt == null {
+        _finishSchemeError(request, "No active Husk window for scheme: ${scheme}")
+        return
+    }
+
+    let reqObj = HuskSchemeRequest(scheme, path, _extractQuery(uri), uri)
+    let cb = bOpt!._callbacks.onSchemeRequest
+
+    match cb(reqObj) {
+        ok(asset) => {
+            unsafe {
+                if asset.data != null {
+                    let b = asset.data!
+                    let gbytes = g_bytes_new(b.asPtr(), b.len.toU64())
+                    let stream = g_memory_input_stream_new_from_bytes(gbytes)
+                    g_bytes_unref(gbytes)
+                    webkit_uri_scheme_request_finish(request, stream, b.len.toI64(), asset.mimeType.asCStr())
+                    g_object_unref(stream)
+                } else {
+                    let len = asset.content.byteLen
+                    let gbytes = g_bytes_new(asset.content.asCStr().asPtr(), len.toU64())
+                    let stream = g_memory_input_stream_new_from_bytes(gbytes)
+                    g_bytes_unref(gbytes)
+                    webkit_uri_scheme_request_finish(request, stream, len.toI64(), asset.mimeType.asCStr())
+                    g_object_unref(stream)
+                }
+            }
+        }
+        error(errMsg) => _finishSchemeError(request, errMsg)
+    }
+}
+
+fn _onContextMenu(webView: Ptr, _menu: Ptr, _event: Ptr, _hit: Ptr, _userData: Ptr) -> c_int {
+    let bOpt = _findByWebView(webView)
+
+    if bOpt != null && !bOpt!._devTools {
+        return 1.toI32()
+    }
+
+    return 0.toI32()
+}
+
+fn _onDecidePolicy(webView: Ptr, decision: Ptr, decisionType: c_int, _userData: Ptr) -> c_int {
+    // WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION = 1
+    if decisionType.toInt() == 1 && !decision.isNull() {
+        let bOpt = _findByWebView(webView)
+
+        if bOpt != null {
+            let uri = unsafe {
+                let nav = webkit_navigation_policy_decision_get_navigation_action(decision)
+
+                if nav.isNull() {
+                    ""
+                } else {
+                    let req = webkit_navigation_action_get_request(nav)
+
+                    if req.isNull() {
+                        ""
+                    } else {
+                        let cUri = webkit_uri_request_get_uri(req)
+
+                        if cUri.isNull() {
+                            ""
+                        } else {
+                            cUri.toString()
+                        }
+                    }
+                }
+            }
+
+            if uri.startsWith("http://") || uri.startsWith("https://") {
+                unsafe {
+                    webkit_policy_decision_ignore(decision)
+                }
+
+                let cb = bOpt!._callbacks.onNewWindow
+                cb(uri)
+                return 1.toI32()
+            }
+        }
+    }
+
+    return 0.toI32()
+}
+
+fn _onTitleNotify(webView: Ptr, _pspec: Ptr, _userData: Ptr) -> Unit {
+    let bOpt = _findByWebView(webView)
+
+    if bOpt != null {
+        let title = unsafe {
+            let cTitle = webkit_web_view_get_title(webView)
+
+            if cTitle.isNull() {
+                ""
+            } else {
+                cTitle.toString()
+            }
+        }
+
+        let cb = bOpt!._callbacks.onTitleChanged
+        cb(title)
+    }
+}
+
+fn _onWindowDestroy(widget: Ptr, _unused: Ptr, _userData: Ptr) -> Unit {
+    let bOpt = _findByWindow(widget)
+
+    if bOpt != null {
+        let b = bOpt!
+        let cb = b._callbacks.onClosed
+        cb()
+
+        b._closed = true
+        b._window = Ptr.zero()
+        b._webView = Ptr.zero()
+        b._ucm = Ptr.zero()
+
+        var idx = 0
+
+        while idx < _lrt.backends.len {
+            if _lrt.backends[idx]._closed {
+                let _ = _lrt.backends.removeAt(idx)
+            } else {
+                idx = idx + 1
+            }
+        }
+    }
+
+    if _lrt.backends.len == 0 {
+        unsafe {
+            if gtk_main_level().toInt() > 0 {
+                gtk_main_quit()
+            }
+        }
+    }
+}
+
+fn _onScriptMessage(ucm: Ptr, jsResult: Ptr, _userData: Ptr) -> Unit {
+    let bOpt = _findByUcm(ucm)
+
+    if bOpt == null {
+        return
+    }
+
+    let msgText = unsafe {
+        let jsVal = webkit_javascript_result_get_js_value(jsResult)
+
+        if jsVal.isNull() {
+            return
+        }
+
+        let cStr = jsc_value_to_string(jsVal)
+
+        if cStr.isNull() {
+            return
+        }
+
+        let text = cStr.toString()
+        g_free_cstr(cStr)
+        text
+    }
+
+    let cb = bOpt!._callbacks.onScriptMessage
+    cb(msgText)
+}
+
+fn _onIdleFlush(_data: Ptr) -> c_int {
+    let m = _lrt.idleMutex
+
+    while true {
+        var taskOpt: (() -> Unit)? = null
+
+        unsafe {
+            if !m.isNull() {
+                g_mutex_lock(m)
+            }
+        }
+
+        if _lrt.idleTasks.len > 0 {
+            taskOpt = _lrt.idleTasks.removeAt(0)
+        }
+
+        unsafe {
+            if !m.isNull() {
+                g_mutex_unlock(m)
+            }
+        }
+
+        if taskOpt != null {
+            let task = taskOpt!
+            task()
+        } else {
+            break
+        }
+    }
+
+    return 0.toI32()
+}
+
+/// GTK3 + WebKitGTK `HuskBackend` implementation on Linux.
+export class LinuxWebKitBackend with HuskBackend {
+    var _window: Ptr
+    var _webView: Ptr
+    var _ucm: Ptr
+    var _closed: bool
+    var _devTools: bool
+    var _fullscreen: bool
+    var _callbacks: HuskBackendCallbacks
+
+    fn init(window: Ptr, webView: Ptr, ucm: Ptr, devTools: bool, fullscreen: bool, callbacks: HuskBackendCallbacks) {
+        self._window = window
+        self._webView = webView
+        self._ucm = ucm
+        self._closed = false
+        self._devTools = devTools
+        self._fullscreen = fullscreen
+        self._callbacks = callbacks
+    }
+
+    fn runLoop() -> Unit {
+        if !self._closed {
+            unsafe {
+                gtk_main()
+            }
+        }
+    }
+
+    fn terminate() -> Unit {
+        if !self._closed && !self._window.isNull() {
+            unsafe {
+                gtk_widget_destroy(self._window)
+            }
+        }
+    }
+
+    fn isClosed() -> bool {
+        return self._closed
+    }
+
+    fn dispatch(task: () -> Unit) -> Unit {
+        let m = _ensureIdleMutex()
+
+        unsafe {
+            if !m.isNull() {
+                g_mutex_lock(m)
+            }
+        }
+
+        _lrt.idleTasks.push(task)
+
+        unsafe {
+            if !m.isNull() {
+                g_mutex_unlock(m)
+            }
+
+            let _ = g_idle_add(_onIdleFlush, Ptr.zero())
+        }
+    }
+
+    fn setTitle(title: string) -> Unit {
+        if !self._closed && !self._window.isNull() {
+            unsafe {
+                gtk_window_set_title(self._window, title.asCStr())
+            }
+        }
+    }
+
+    fn setSize(width: int, height: int) -> Unit {
+        if !self._closed && !self._window.isNull() {
+            unsafe {
+                gtk_window_set_default_size(self._window, width.toI32(), height.toI32())
+            }
+        }
+    }
+
+    fn setMinSize(width: int, height: int) -> Unit {
+        if !self._closed && !self._window.isNull() {
+            unsafe {
+                gtk_widget_set_size_request(self._window, width.toI32(), height.toI32())
+            }
+        }
+    }
+
+    fn setMaxSize(width: int, height: int) -> Unit {
+        if !self._closed && !self._window.isNull() {
+            unsafe {
+                let geom = g_malloc(64.toU64())
+
+                if !geom.isNull() {
+                    let i32Ptr = Ptr<i32>.cast(geom)
+                    i32Ptr.offset(2).write(width.toI32())
+                    i32Ptr.offset(3).write(height.toI32())
+                    gtk_window_set_geometry_hints(self._window, Ptr.zero(), geom, 4.toI32())
+                    g_free(geom)
+                }
+            }
+        }
+    }
+
+    fn getSize() -> HuskSize {
+        if self._closed || self._window.isNull() {
+            return HuskSize(width: 0, height: 0)
+        }
+
+        var w: c_int = 0.toI32()
+        var h: c_int = 0.toI32()
+
+        unsafe {
+            gtk_window_get_size(self._window, w.addr(), h.addr())
+        }
+
+        return HuskSize(width: w.toInt(), height: h.toInt())
+    }
+
+    fn setPosition(x: int, y: int) -> Unit {
+        if !self._closed && !self._window.isNull() {
+            unsafe {
+                gtk_window_move(self._window, x.toI32(), y.toI32())
+            }
+        }
+    }
+
+    fn getPosition() -> HuskPosition {
+        if self._closed || self._window.isNull() {
+            return HuskPosition(x: 0, y: 0)
+        }
+
+        var x: c_int = 0.toI32()
+        var y: c_int = 0.toI32()
+
+        unsafe {
+            gtk_window_get_position(self._window, x.addr(), y.addr())
+        }
+
+        return HuskPosition(x: x.toInt(), y: y.toInt())
+    }
+
+    fn setResizable(resizable: bool) -> Unit {
+        if !self._closed && !self._window.isNull() {
+            let flag = if resizable { 1 } else { 0 }
+
+            unsafe {
+                gtk_window_set_resizable(self._window, flag.toI32())
+            }
+        }
+    }
+
+    fn setDecorated(decorated: bool) -> Unit {
+        if !self._closed && !self._window.isNull() {
+            let flag = if decorated { 1 } else { 0 }
+
+            unsafe {
+                gtk_window_set_decorated(self._window, flag.toI32())
+            }
+        }
+    }
+
+    fn setIcon(path: string) -> Unit {
+        if !self._closed && !self._window.isNull() && !path.isEmpty {
+            unsafe {
+                let _ = gtk_window_set_icon_from_file(self._window, path.asCStr(), Ptr.zero())
+            }
+        }
+    }
+
+    fn maximize() -> Unit {
+        if !self._closed && !self._window.isNull() {
+            unsafe {
+                gtk_window_maximize(self._window)
+            }
+        }
+    }
+
+    fn unmaximize() -> Unit {
+        if !self._closed && !self._window.isNull() {
+            unsafe {
+                gtk_window_unmaximize(self._window)
+            }
+        }
+    }
+
+    fn minimize() -> Unit {
+        if !self._closed && !self._window.isNull() {
+            unsafe {
+                gtk_window_iconify(self._window)
+            }
+        }
+    }
+
+    fn setFullscreen(fullscreen: bool) -> Unit {
+        if !self._closed && !self._window.isNull() {
+            self._fullscreen = fullscreen
+
+            unsafe {
+                if fullscreen {
+                    gtk_window_fullscreen(self._window)
+                } else {
+                    gtk_window_unfullscreen(self._window)
+                }
+            }
+        }
+    }
+
+    fn center() -> Unit {
+        if !self._closed && !self._window.isNull() {
+            unsafe {
+                gtk_window_set_position(self._window, 1.toI32())
+            }
+        }
+    }
+
+    fn show() -> Unit {
+        if !self._closed && !self._window.isNull() {
+            unsafe {
+                gtk_widget_show_all(self._window)
+            }
+        }
+    }
+
+    fn hide() -> Unit {
+        if !self._closed && !self._window.isNull() {
+            unsafe {
+                gtk_widget_hide(self._window)
+            }
+        }
+    }
+
+    fn focus() -> Unit {
+        if !self._closed && !self._window.isNull() {
+            unsafe {
+                gtk_window_present(self._window)
+            }
+        }
+    }
+
+    fn isMaximized() -> bool {
+        if self._closed || self._window.isNull() {
+            return false
+        }
+
+        let res = unsafe {
+            gtk_window_is_maximized(self._window)
+        }.toInt()
+
+        return res != 0
+    }
+
+    fn isFullscreen() -> bool {
+        return !self._closed && self._fullscreen
+    }
+
+    fn setBackgroundColor(color: string) -> Unit {
+        if !self._closed && !self._webView.isNull() {
+            let _ = _applyWebViewBackground(self._webView, color)
+        }
+    }
+
+    fn openExternal(url: string) -> bool {
+        if self._closed || self._window.isNull() || url.isEmpty {
+            return false
+        }
+
+        let res = unsafe {
+            gtk_show_uri_on_window(self._window, url.asCStr(), 0.toU32(), Ptr.zero())
+        }.toInt()
+
+        return res != 0
+    }
+
+    fn navigate(url: string) -> Unit {
+        if !self._closed && !self._webView.isNull() {
+            unsafe {
+                webkit_web_view_load_uri(self._webView, url.asCStr())
+            }
+        }
+    }
+
+    fn setHtml(html: string, baseUrl: string) -> Unit {
+        if !self._closed && !self._webView.isNull() {
+            unsafe {
+                webkit_web_view_load_html(self._webView, html.asCStr(), baseUrl.asCStr())
+            }
+        }
+    }
+
+    fn reload() -> Unit {
+        if !self._closed && !self._webView.isNull() {
+            unsafe {
+                webkit_web_view_reload(self._webView)
+            }
+        }
+    }
+
+    fn goBack() -> Unit {
+        if !self._closed && !self._webView.isNull() {
+            unsafe {
+                webkit_web_view_go_back(self._webView)
+            }
+        }
+    }
+
+    fn goForward() -> Unit {
+        if !self._closed && !self._webView.isNull() {
+            unsafe {
+                webkit_web_view_go_forward(self._webView)
+            }
+        }
+    }
+
+    fn stopLoading() -> Unit {
+        if !self._closed && !self._webView.isNull() {
+            unsafe {
+                webkit_web_view_stop_loading(self._webView)
+            }
+        }
+    }
+
+    fn canGoBack() -> bool {
+        if self._closed || self._webView.isNull() {
+            return false
+        }
+
+        let res = unsafe {
+            webkit_web_view_can_go_back(self._webView)
+        }.toInt()
+
+        return res != 0
+    }
+
+    fn canGoForward() -> bool {
+        if self._closed || self._webView.isNull() {
+            return false
+        }
+
+        let res = unsafe {
+            webkit_web_view_can_go_forward(self._webView)
+        }.toInt()
+
+        return res != 0
+    }
+
+    fn getTitle() -> string {
+        if self._closed || self._webView.isNull() {
+            return ""
+        }
+
+        let cTitle = unsafe {
+            webkit_web_view_get_title(self._webView)
+        }
+
+        if cTitle.isNull() {
+            return ""
+        }
+
+        return unsafe {
+            cTitle.toString()
+        }
+    }
+
+    fn getUrl() -> string {
+        if self._closed || self._webView.isNull() {
+            return ""
+        }
+
+        let cUri = unsafe {
+            webkit_web_view_get_uri(self._webView)
+        }
+
+        if cUri.isNull() {
+            return ""
+        }
+
+        return unsafe {
+            cUri.toString()
+        }
+    }
+
+    fn eval(js: string) -> Result<Unit, string> {
+        if self._closed || self._webView.isNull() {
+            return error("Husk window is closed")
+        }
+
+        unsafe {
+            webkit_web_view_evaluate_javascript(self._webView, js.asCStr(), js.byteLen.toI64(), Ptr.zero(), Ptr.zero(), Ptr.zero(), Ptr.zero(), Ptr.zero())
+        }
+
+        return ok()
+    }
+
+    fn addInitScript(js: string) -> Unit {
+        if !self._closed && !self._ucm.isNull() && !js.isEmpty {
+            unsafe {
+                let script = webkit_user_script_new(js.asCStr(), 0.toI32(), 0.toI32(), Ptr.zero(), Ptr.zero())
+                webkit_user_content_manager_add_script(self._ucm, script)
+                webkit_user_script_unref(script)
+            }
+        }
+    }
+
+    fn registerScheme(scheme: string) -> Unit {
+        if !self._closed && !self._webView.isNull() && !_lrt.registeredSchemes.contains(scheme) {
+            unsafe {
+                let ctx = webkit_web_view_get_context(self._webView)
+
+                if !ctx.isNull() {
+                    webkit_web_context_register_uri_scheme(ctx, scheme.asCStr(), _onUriSchemeRequest, Ptr.zero(), Ptr.zero())
+                    _lrt.registeredSchemes.add(scheme)
+                }
+            }
+        }
+    }
+
+    fn openFileDialog(title: string, filters: List<HuskFileFilter>) -> string? {
+        if self._closed || self._window.isNull() {
+            return null
+        }
+
+        return _runFileChooser(self._window, title, 0, "", filters)
+    }
+
+    fn openFilesDialog(title: string, filters: List<HuskFileFilter>) -> List<string> {
+        if self._closed || self._window.isNull() {
+            return []
+        }
+
+        let dialog = unsafe {
+            gtk_file_chooser_native_new(title.asCStr(), self._window, 0.toI32(), Ptr.zero(), Ptr.zero())
+        }
+
+        if dialog.isNull() {
+            return []
+        }
+
+        unsafe {
+            gtk_file_chooser_set_select_multiple(dialog, 1.toI32())
+        }
+
+        _applyFilters(dialog, filters)
+
+        let resp = unsafe {
+            gtk_native_dialog_run(dialog)
+        }.toInt()
+
+        var outPaths: List<string> = []
+
+        if resp == -3 {
+            let listHead = unsafe {
+                gtk_file_chooser_get_filenames(dialog)
+            }
+
+            if !listHead.isNull() {
+                let count = unsafe {
+                    g_slist_length(listHead)
+                }.toInt()
+                var i = 0
+
+                while i < count {
+                    unsafe {
+                        let cPath = g_slist_nth_data(listHead, i.toU32())
+
+                        if !cPath.isNull() {
+                            outPaths.push(cPath.toString())
+                            g_free_cstr(cPath)
+                        }
+                    }
+
+                    i = i + 1
+                }
+
+                unsafe {
+                    g_slist_free(listHead)
+                }
+            }
+        }
+
+        unsafe {
+            gtk_native_dialog_destroy(dialog)
+            g_object_unref(dialog)
+        }
+
+        return outPaths
+    }
+
+    fn openFolderDialog(title: string) -> string? {
+        if self._closed || self._window.isNull() {
+            return null
+        }
+
+        return _runFileChooser(self._window, title, 2, "", [])
+    }
+
+    fn saveFileDialog(title: string, defaultName: string, filters: List<HuskFileFilter>) -> string? {
+        if self._closed || self._window.isNull() {
+            return null
+        }
+
+        return _runFileChooser(self._window, title, 1, defaultName, filters)
+    }
+
+    fn alertDialog(title: string, message: string, kind: string) -> Unit {
+        if self._closed || self._window.isNull() {
+            return
+        }
+
+        let msgType = if kind == "warning" {
+            1
+        } else if kind == "error" {
+            3
+        } else {
+            0
+        }
+
+        unsafe {
+            let dialog = gtk_message_dialog_new(self._window, 3.toI32(), msgType.toI32(), 1.toI32(), "%s".asCStr(), message.asCStr())
+
+            if !dialog.isNull() {
+                gtk_window_set_title(dialog, title.asCStr())
+                let _ = gtk_dialog_run(dialog)
+                gtk_widget_destroy(dialog)
+            }
+        }
+    }
+
+    fn confirmDialog(title: string, message: string) -> bool {
+        if self._closed || self._window.isNull() {
+            return false
+        }
+
+        let resp = unsafe {
+            let dialog = gtk_message_dialog_new(self._window, 3.toI32(), 2.toI32(), 4.toI32(), "%s".asCStr(), message.asCStr())
+
+            if dialog.isNull() {
+                return false
+            }
+
+            gtk_window_set_title(dialog, title.asCStr())
+            let r = gtk_dialog_run(dialog).toInt()
+            gtk_widget_destroy(dialog)
+            r
+        }
+
+        return resp == -8
+    }
+
+    fn setClipboard(text: string) -> Unit {
+        if self._closed {
+            return
+        }
+
+        unsafe {
+            let atom = gdk_atom_intern("CLIPBOARD".asCStr(), 0.toI32())
+            let cb = gtk_clipboard_get(atom)
+
+            if !cb.isNull() {
+                gtk_clipboard_set_text(cb, text.asCStr(), text.byteLen.toI32())
+            }
+        }
+    }
+
+    fn getClipboard() -> string? {
+        if self._closed {
+            return null
+        }
+
+        let cText = unsafe {
+            let atom = gdk_atom_intern("CLIPBOARD".asCStr(), 0.toI32())
+            let cb = gtk_clipboard_get(atom)
+
+            if cb.isNull() {
+                return null
+            }
+
+            gtk_clipboard_wait_for_text(cb)
+        }
+
+        if cText.isNull() {
+            return null
+        }
+
+        let out = unsafe {
+            let s = cText.toString()
+            g_free_cstr(cText)
+            s
+        }
+
+        return out
+    }
+}
+
+/// Creates a GTK3 + WebKitGTK `LinuxWebKitBackend` instance.
+export fn createLinuxBackend(config: HuskConfig, callbacks: HuskBackendCallbacks) -> Result<dyn HuskBackend, string> {
+    let appId = _slugifyAppId(config.title)
+    let absIcon = _resolveAbsIconPath(config.icon)
+
+    if !_gtkInitialized {
+        unsafe {
+            g_set_prgname(appId.asCStr())
+            g_set_application_name(config.title.asCStr())
+        }
+
+        let okInit = unsafe {
+            gtk_init_check(Ptr.zero(), Ptr.zero())
+        }.toInt()
+
+        if okInit == 0 {
+            return error("Failed to initialize GTK (no display available)")
+        }
+
+        _gtkInitialized = true
+    }
+
+    if !absIcon.isEmpty {
+        _registerWaylandDesktopIcon(appId, config.title, absIcon)
+    }
+
+    let win = unsafe {
+        gtk_window_new(0.toI32())
+    }
+
+    if win.isNull() {
+        return error("Failed to create GTK window")
+    }
+
+    let webView = unsafe {
+        webkit_web_view_new()
+    }
+
+    if webView.isNull() {
+        unsafe {
+            gtk_widget_destroy(win)
+        }
+
+        return error("Failed to create WebKitWebView")
+    }
+
+    let ucm = unsafe {
+        webkit_web_view_get_user_content_manager(webView)
+    }
+
+    let _ = _ensureIdleMutex()
+    let b = LinuxWebKitBackend(win, webView, ucm, config.devTools, config.fullscreen, callbacks)
+    _lrt.backends.push(b)
+
+    unsafe {
+        gtk_window_set_title(win, config.title.asCStr())
+        gtk_window_set_default_size(win, config.width.toI32(), config.height.toI32())
+
+        if !absIcon.isEmpty {
+            let _ = gtk_window_set_icon_from_file(win, absIcon.asCStr(), Ptr.zero())
+        }
+
+        if config.minWidth > 0 || config.minHeight > 0 {
+            gtk_widget_set_size_request(win, config.minWidth.toI32(), config.minHeight.toI32())
+        }
+
+        let resFlag = if config.resizable { 1 } else { 0 }
+        gtk_window_set_resizable(win, resFlag.toI32())
+
+        let decFlag = if config.decorated { 1 } else { 0 }
+        gtk_window_set_decorated(win, decFlag.toI32())
+
+        if config.centered {
+            gtk_window_set_position(win, 1.toI32())
+        }
+
+        if !config.backgroundColor.isEmpty {
+            let _ = _applyWebViewBackground(webView, config.backgroundColor)
+        }
+
+        let settings = webkit_web_view_get_settings(webView)
+
+        if !settings.isNull() {
+            let dtFlag = if config.devTools { 1 } else { 0 }
+            webkit_settings_set_enable_developer_extras(settings, dtFlag.toI32())
+
+            if !config.userAgent.isEmpty {
+                webkit_settings_set_user_agent(settings, config.userAgent.asCStr())
+            }
+        }
+
+        if !ucm.isNull() {
+            let _ = webkit_user_content_manager_register_script_message_handler(ucm, "husk".asCStr())
+            let bootScript = webkit_user_script_new(_IPC_BOOTSTRAP_JS.asCStr(), 0.toI32(), 0.toI32(), Ptr.zero(), Ptr.zero())
+            webkit_user_content_manager_add_script(ucm, bootScript)
+            webkit_user_script_unref(bootScript)
+
+            if !config.initScript.isEmpty {
+                let userScript = webkit_user_script_new(config.initScript.asCStr(), 0.toI32(), 0.toI32(), Ptr.zero(), Ptr.zero())
+                webkit_user_content_manager_add_script(ucm, userScript)
+                webkit_user_script_unref(userScript)
+            }
+
+            let _ = g_signal_connect_data(ucm, "script-message-received::husk".asCStr(), _onScriptMessage, Ptr.zero(), Ptr.zero(), 0.toI32())
+        }
+
+        let _ = g_signal_connect_data(webView, "notify::title".asCStr(), _onTitleNotify, Ptr.zero(), Ptr.zero(), 0.toI32())
+        let ctxClosure = g_cclosure_new(_onContextMenu, Ptr.zero(), Ptr.zero())
+
+        if !ctxClosure.isNull() {
+            let _ = g_signal_connect_closure(webView, "context-menu".asCStr(), ctxClosure, 0.toI32())
+        }
+
+        let _ = g_signal_connect_object(webView, "decide-policy".asCStr(), _onDecidePolicy, webView, 0.toI32())
+        let _ = g_signal_connect_data(win, "destroy".asCStr(), _onWindowDestroy, Ptr.zero(), Ptr.zero(), 0.toI32())
+
+        gtk_container_add(win, webView)
+        gtk_widget_show_all(win)
+
+        if config.maximized {
+            gtk_window_maximize(win)
+        }
+
+        if config.fullscreen {
+            gtk_window_fullscreen(win)
+        }
+    }
+
+    return ok(b)
+}

@@ -1,0 +1,5 @@
+# Files excluded when publishing to the Pace registry
+/test
+/example
+/.gitignore
+/.github

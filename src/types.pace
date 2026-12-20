@@ -1,0 +1,24 @@
+/// Shared geometry and file-dialog value types for `Husk`.
+
+/// Window dimensions in pixels.
+export struct HuskSize {
+    var width: int
+    var height: int
+}
+
+/// Window screen coordinates in pixels.
+export struct HuskPosition {
+    var x: int
+    var y: int
+}
+
+/// File extension filter for native file dialogs (e.g. `HuskFileFilter("Images", ["*.png", "*.jpg"])`).
+export class HuskFileFilter {
+    var name: string
+    var patterns: List<string>
+
+    fn init(name: string, patterns: List<string>) {
+        self.name = name
+        self.patterns = patterns
+    }
+}

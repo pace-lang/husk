@@ -1,0 +1,125 @@
+/// Configuration for creating a `Husk` desktop WebView window.
+export class HuskConfig {
+    var title: string
+    var width: int
+    var height: int
+    var minWidth: int
+    var minHeight: int
+    var resizable: bool
+    var decorated: bool
+    var maximized: bool
+    var fullscreen: bool
+    var centered: bool
+    var devTools: bool
+    var userAgent: string
+    var initScript: string
+    var backgroundColor: string
+    var icon: string
+    var openExternalLinks: bool
+
+    /// Creates a `HuskConfig` with sensible desktop window defaults.
+    fn init(title: string = "Husk App", width: int = 1024, height: int = 768, minWidth: int = 0, minHeight: int = 0, resizable: bool = true, decorated: bool = true, maximized: bool = false, fullscreen: bool = false, centered: bool = false, devTools: bool = false, userAgent: string = "", initScript: string = "", backgroundColor: string = "", icon: string = "", openExternalLinks: bool = true) {
+        self.title = title
+        self.width = width
+        self.height = height
+        self.minWidth = minWidth
+        self.minHeight = minHeight
+        self.resizable = resizable
+        self.decorated = decorated
+        self.maximized = maximized
+        self.fullscreen = fullscreen
+        self.centered = centered
+        self.devTools = devTools
+        self.userAgent = userAgent
+        self.initScript = initScript
+        self.backgroundColor = backgroundColor
+        self.icon = icon
+        self.openExternalLinks = openExternalLinks
+    }
+
+    /// Sets the window title.
+    fn withTitle(title: string) -> HuskConfig {
+        self.title = title
+        return self
+    }
+
+    /// Sets the initial window dimensions in pixels.
+    fn withSize(width: int, height: int) -> HuskConfig {
+        self.width = width
+        self.height = height
+        return self
+    }
+
+    /// Enables or disables user window resizing.
+    fn withResizable(resizable: bool) -> HuskConfig {
+        self.resizable = resizable
+        return self
+    }
+
+    /// Enables or disables WebKit/WebView developer tools.
+    fn withDevTools(enabled: bool = true) -> HuskConfig {
+        self.devTools = enabled
+        return self
+    }
+
+    /// Sets a custom HTTP `User-Agent` string (empty uses platform default).
+    fn withUserAgent(userAgent: string) -> HuskConfig {
+        self.userAgent = userAgent
+        return self
+    }
+
+    /// Sets minimum window dimensions in pixels (0 disables a dimension constraint).
+    fn withMinSize(width: int, height: int) -> HuskConfig {
+        self.minWidth = width
+        self.minHeight = height
+        return self
+    }
+
+    /// Shows or hides native window decorations (set `false` for frameless windows).
+    fn withDecorated(enabled: bool = true) -> HuskConfig {
+        self.decorated = enabled
+        return self
+    }
+
+    /// Opens the window maximized when `enabled` is `true`.
+    fn withMaximized(enabled: bool = true) -> HuskConfig {
+        self.maximized = enabled
+        return self
+    }
+
+    /// Opens the window in fullscreen mode when `enabled` is `true`.
+    fn withFullscreen(enabled: bool = true) -> HuskConfig {
+        self.fullscreen = enabled
+        return self
+    }
+
+    /// Centers the window on screen when first shown.
+    fn withCentered(enabled: bool = true) -> HuskConfig {
+        self.centered = enabled
+        return self
+    }
+
+    /// Injects a JavaScript snippet at document start on every page load.
+    fn withInitScript(script: string) -> HuskConfig {
+        self.initScript = script
+        return self
+    }
+
+    /// Sets the initial WebView background color using any CSS color string (e.g. `"#0b1120"` or `"transparent"`).
+    fn withBackgroundColor(color: string) -> HuskConfig {
+        self.backgroundColor = color
+        return self
+    }
+
+    /// Sets the window icon file path.
+    fn withIcon(path: string) -> HuskConfig {
+        self.icon = path
+        return self
+    }
+
+    /// Opens external `http(s)://` popup/new-window links (`target="_blank"`) in the system browser when `true`.
+    fn withOpenExternalLinks(enabled: bool = true) -> HuskConfig {
+        self.openExternalLinks = enabled
+        return self
+    }
+}

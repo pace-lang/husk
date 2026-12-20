@@ -1,0 +1,64 @@
+import husk
+import paceman.store { PacemanStore }
+
+fn main() {
+    let cfg = HuskConfig().withTitle("Example").withSize(640, 480).withMinSize(320, 240).withCentered(true)
+    assert(cfg.title == "Example", "title should match")
+    assert(cfg.width == 640 && cfg.height == 480, "size should match")
+    assert(cfg.minWidth == 320 && cfg.minHeight == 240, "min size should match")
+    assert(cfg.centered, "centered should be true")
+
+    match PacemanStore.open(":memory:") {
+        ok(store) => {
+            let cols = store.listCollections() catch => []
+            assert(cols.len == 1, "should seed 1 default collection")
+            let reqs = store.listRequests() catch => []
+            assert(reqs.len == 3, "should seed 3 sample requests")
+            match store.saveRequest(0, 1, "Custom Test", "POST", "https://example.com/test", "[]", "[]", "{}") {
+                ok(_) => {
+                }
+                error(e) => assert(false, "saveRequest should succeed: ${e}")
+            }
+            let reqsAfter = store.listRequests() catch => []
+            assert(reqsAfter.len == 4, "should have 4 requests after save")
+            let createdCol = store.createCollection("Extra APIs") catch => null
+            assert(createdCol != null, "createCollection should succeed")
+            let colsAfter = store.listCollections() catch => []
+            assert(colsAfter.len == 2, "should have 2 collections after createCollection")
+            match store.saveRequest(4, 2, "Updated Test", "PUT", "https://example.com/updated", "[]", "[]", "{\"v\":2}") {
+                ok(_) => {
+                }
+                error(e) => assert(false, "updating request should succeed: ${e}")
+            }
+            let _ = store.deleteRequest(4)
+            match store.saveRequest(0, 999, "Orphan Fallback", "GET", "https://example.com/fallback", "[]", "[]", "") {
+                ok(_) => {
+                }
+                error(e) => assert(false, "saveRequest with invalid collectionId should fall back to Untitled Collection: ${e}")
+            }
+            let _ = store.deleteRequest(5)
+            let reqsAfterDel = store.listRequests() catch => []
+            assert(reqsAfterDel.len == 3, "should have 3 requests after deleteRequest")
+            let histId = store.recordHistory("GET", "https://example.com", 200, "OK", 12, 42, "{}", "", "{}", "{\"ok\":true}", "") catch => 0
+            assert(histId > 0, "recordHistory should return new row id")
+            let histId2 = store.recordHistory("GET", "https://example.com", 200, "OK", 8, 42, "{}", "", "{}", "{\"ok\":true}", "") catch => 0
+            assert(histId2 > histId, "repeat request should update history with newer id")
+            let hist = store.listHistory(10) catch => []
+            assert(hist.len == 1, "repeat (method, url) should deduplicate to 1 history entry")
+            let histSummary = store.listHistorySummary(10) catch => []
+            assert(histSummary.len == 1, "listHistorySummary should return 1 entry")
+            let fetchedItem = store.getHistoryItem(histId2) catch => null
+            assert(fetchedItem != null, "getHistoryItem should return the entry")
+            let _ = store.deleteHistoryItem(histId2)
+            let histAfterDel = store.listHistorySummary(10) catch => []
+            assert(histAfterDel.len == 0, "history should be empty after deleteHistoryItem")
+            let histId3 = store.recordHistory("POST", "https://example.com/b", 201, "Created", 5, 10, "{}", "{}", "{}", "{}", "") catch => 0
+            assert(histId3 > 0, "second recordHistory should succeed")
+            let _ = store.clearHistory()
+            let histCleared = store.listHistory(10) catch => []
+            assert(histCleared.len == 0, "history should be empty after clearHistory")
+            store.close()
+        }
+        error(e) => assert(false, "PacemanStore.open(:memory:) should succeed: ${e}")
+    }
+}

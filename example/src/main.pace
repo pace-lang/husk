@@ -1,0 +1,409 @@
+/// Paceman — desktop API client powered by Husk, SQLite, and std.http.
+
+import paceman.store { PacemanStore }
+import husk
+import std.env as env
+import std.http as http
+import std.io { File }
+import std.json as json
+import std.json { JsonValue }
+import std.time as time
+
+fn _asObj(val: JsonValue) -> Map<string, JsonValue> {
+    let opt = val.asObject()
+
+    if opt != null {
+        return opt!
+    }
+
+    return {}
+}
+
+fn _jsonStrField(obj: Map<string, JsonValue>, key: string, fallback: string = "") -> string {
+    let v = obj.get(key)
+
+    if v != null {
+        return v!.asString() ?? fallback
+    }
+
+    return fallback
+}
+
+fn _jsonIntField(obj: Map<string, JsonValue>, key: string, fallback: int = 0) -> int {
+    let v = obj.get(key)
+
+    if v != null {
+        return v!.asInt() ?? fallback
+    }
+
+    return fallback
+}
+
+fn _kvMapFromJson(val: JsonValue?) -> Map<string, string> {
+    var out: Map<string, string> = {}
+
+    if val == null {
+        return out
+    }
+
+    let objOpt = val!.asObject()
+
+    if objOpt != null {
+        for k in objOpt!.keys() {
+            let v = objOpt!.get(k)
+
+            if v != null {
+                let s = v!.asString()
+
+                if s != null {
+                    out[k] = s!
+                }
+            }
+        }
+
+        return out
+    }
+
+    let arrOpt = val!.asArray()
+
+    if arrOpt != null {
+        for item in arrOpt! {
+            let row = item.asObject()
+
+            if row != null {
+                let enabledVal = row!.get("enabled")
+
+                let enabled = if enabledVal != null {
+                    enabledVal!.asBool() ?? true
+                } else {
+                    true
+                }
+
+                if enabled {
+                    let k = _jsonStrField(row!, "key")
+                    let v = _jsonStrField(row!, "value")
+
+                    if !k.isEmpty {
+                        out[k] = v
+                    }
+                }
+            }
+        }
+    }
+
+    return out
+}
+
+fn _headersToJson(headers: http.HttpHeaders) -> JsonValue {
+    var map: Map<string, JsonValue> = {}
+
+    for k in headers.keys() {
+        let vals = headers.getAll(k)
+
+        if vals.len == 1 {
+            map[k] = JsonValue.ofString(vals[0])
+        } else {
+            var arr: List<JsonValue> = []
+
+            for v in vals {
+                arr.push(JsonValue.ofString(v))
+            }
+
+            map[k] = JsonValue.ofArray(arr)
+        }
+    }
+
+    return JsonValue.ofObject(map)
+}
+
+class _WorkerCtx {
+    var client: http.HttpClient?
+    var store: PacemanStore?
+
+    fn init() {
+        self.client = null
+        self.store = null
+    }
+}
+
+let _workerCtx: _WorkerCtx = _WorkerCtx()
+
+fn _getWorkerClient() -> http.HttpClient {
+    if _workerCtx.client == null {
+        _workerCtx.client = http.HttpClient(http.HttpClientConfig(keepAlive: true))
+    }
+
+    return _workerCtx.client!
+}
+
+fn _getWorkerStore(dbPath: string) -> PacemanStore? {
+    if _workerCtx.store == null {
+        _workerCtx.store = match PacemanStore.open(dbPath) {
+            ok(s) => s
+            error(_) => null
+        }
+    }
+
+    return _workerCtx.store
+}
+
+actor HttpWorker {
+    var dbPath: string = "paceman.db"
+
+    fn send(paramsJson: string, reply: HuskReply) -> Unit {
+        let parsed = match json.parse(paramsJson) {
+            ok(v) => v
+            error(e) => {
+                reply.reject(e)
+                return
+            }
+        }
+
+        let obj = _asObj(parsed)
+        let method = _jsonStrField(obj, "method", "GET").toUpper()
+        let url = _jsonStrField(obj, "url", "").trim()
+
+        if url.isEmpty {
+            reply.reject("Request URL cannot be empty")
+            return
+        }
+
+        let headers = _kvMapFromJson(obj.get("headers"))
+        let query = _kvMapFromJson(obj.get("query"))
+        let body = _jsonStrField(obj, "body", "")
+        let timeoutMs = _jsonIntField(obj, "timeoutMs", 15000)
+
+        let reqHeadersJson = json.encode(headers)
+        let client = _getWorkerClient()
+        let startMs = time.monotonicMs()
+
+        let payload = match client.fetch(url, method, body, headers, query, timeoutMs) {
+            ok(res) => {
+                let durationMs = time.elapsed(startMs)
+                let sizeBytes = res.body.byteLen
+                let resHeadersVal = _headersToJson(res.headers)
+                let resHeadersJson = json.encode(resHeadersVal)
+                var histId = 0
+                let bgStoreOpt = _getWorkerStore(self.dbPath)
+                if bgStoreOpt != null {
+                    histId = bgStoreOpt!.recordHistory(method, url, res.status, res.statusText, durationMs, sizeBytes, reqHeadersJson, body, resHeadersJson, res.body, "") catch => 0
+                }
+                reply.emit("request:completed", json.encode(JsonValue.ofObject({"id": JsonValue.ofInt(histId), "method": JsonValue.ofString(method), "url": JsonValue.ofString(url), "status": JsonValue.ofInt(res.status), "durationMs": JsonValue.ofInt(durationMs)})))
+                JsonValue.ofObject({"ok": JsonValue.ofBool(true), "historyId": JsonValue.ofInt(histId), "status": JsonValue.ofInt(res.status), "statusText": JsonValue.ofString(res.statusText), "durationMs": JsonValue.ofInt(durationMs), "sizeBytes": JsonValue.ofInt(sizeBytes), "headers": resHeadersVal, "body": JsonValue.ofString(res.body), "error": JsonValue.ofString("")})
+            }
+            error(errMsg) => {
+                let durationMs = time.elapsed(startMs)
+                var histId = 0
+                let bgStoreOpt = _getWorkerStore(self.dbPath)
+                if bgStoreOpt != null {
+                    histId = bgStoreOpt!.recordHistory(method, url, 0, "Error", durationMs, 0, reqHeadersJson, body, "{}", "", errMsg) catch => 0
+                }
+                JsonValue.ofObject({"ok": JsonValue.ofBool(false), "historyId": JsonValue.ofInt(histId), "status": JsonValue.ofInt(0), "statusText": JsonValue.ofString("Network Error"), "durationMs": JsonValue.ofInt(durationMs), "sizeBytes": JsonValue.ofInt(0), "headers": JsonValue.ofObject({}), "body": JsonValue.ofString(""), "error": JsonValue.ofString(errMsg)})
+            }
+        }
+
+        reply.resolveJson(payload)
+    }
+
+    fn close() -> Unit {
+        if _workerCtx.store != null {
+            _workerCtx.store!.close()
+            _workerCtx.store = null
+        }
+    }
+}
+
+fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker) -> Unit {
+    let _ = p.bindJson("app_getState", (_params: JsonValue) -> Result<JsonValue, string> => {
+        let collections = store.listCollections()?
+        let requests = store.listRequests()?
+
+        return ok(JsonValue.ofObject({"collections": JsonValue.ofArray(collections), "requests": JsonValue.ofArray(requests)}))
+    })
+
+    let _ = p.bindJson("collection_create", (params: JsonValue) -> Result<JsonValue, string> => {
+        let obj = _asObj(params)
+        let name = _jsonStrField(obj, "name", "New Collection").trim()
+
+        if name.isEmpty {
+            return error("Collection name cannot be empty")
+        }
+
+        return store.createCollection(name)
+    })
+
+    let _ = p.bindJson("request_save", (params: JsonValue) -> Result<JsonValue, string> => {
+        let obj = _asObj(params)
+        let id = _jsonIntField(obj, "id", 0)
+        let collectionId = _jsonIntField(obj, "collectionId", 1)
+        let name = _jsonStrField(obj, "name", "Untitled Request")
+        let method = _jsonStrField(obj, "method", "GET")
+        let url = _jsonStrField(obj, "url", "")
+        let body = _jsonStrField(obj, "body", "")
+        let headersVal = obj.get("headers") ?? JsonValue.ofArray([])
+        let paramsVal = obj.get("params") ?? JsonValue.ofArray([])
+
+        return store.saveRequest(id, collectionId, name, method, url, json.encode(headersVal), json.encode(paramsVal), body)
+    })
+
+    let _ = p.bindJson("request_delete", (params: JsonValue) -> Result<JsonValue, string> => {
+        let obj = _asObj(params)
+        let id = _jsonIntField(obj, "id", 0)
+        store.deleteRequest(id)?
+        return ok(JsonValue.ofObject({"deleted": JsonValue.ofInt(id)}))
+    })
+
+    let _ = p.bindJson("history_list", (params: JsonValue) -> Result<JsonValue, string> => {
+        let obj = _asObj(params)
+        let limit = _jsonIntField(obj, "limit", 50)
+        let items = store.listHistorySummary(limit)?
+        return ok(JsonValue.ofArray(items))
+    })
+
+    let _ = p.bindJson("history_get", (params: JsonValue) -> Result<JsonValue, string> => {
+        let obj = _asObj(params)
+        let id = _jsonIntField(obj, "id", 0)
+        let item = store.getHistoryItem(id)?
+
+        if item == null {
+            return error("History entry not found")
+        }
+
+        return ok(item!)
+    })
+
+    let _ = p.bindJson("history_delete", (params: JsonValue) -> Result<JsonValue, string> => {
+        let obj = _asObj(params)
+        let id = _jsonIntField(obj, "id", 0)
+        store.deleteHistoryItem(id)?
+        return ok(JsonValue.ofObject({"deleted": JsonValue.ofInt(id)}))
+    })
+
+    let _ = p.bindUnit("history_clear", () -> Unit => {
+        let _ = store.clearHistory()
+    })
+
+    let _ = p.bindAsync("http_send", (paramsJson: string, reply: HuskReply) -> Unit => {
+        worker.send(paramsJson, reply)
+    })
+
+    let _ = p.bindJson("export_requests", (_params: JsonValue) -> Result<JsonValue, string> => {
+        let filters = [HuskFileFilter("JSON Files", ["*.json"])]
+        let pathOpt = p.saveFileDialogWithFilters("Export Paceman Requests", "paceman-requests.json", filters)
+
+        if pathOpt == null {
+            return ok(JsonValue.ofObject({"cancelled": JsonValue.ofBool(true)}))
+        }
+
+        let collections = store.listCollections()?
+        let requests = store.listRequests()?
+        let exportDoc = JsonValue.ofObject({"version": JsonValue.ofInt(1), "collections": JsonValue.ofArray(collections), "requests": JsonValue.ofArray(requests)})
+
+        File.writeText(pathOpt!, json.encodePretty(exportDoc))?
+        return ok(JsonValue.ofObject({"cancelled": JsonValue.ofBool(false), "path": JsonValue.ofString(pathOpt!)}))
+    })
+
+    let _ = p.bindJson("import_requests", (_params: JsonValue) -> Result<JsonValue, string> => {
+        let filters = [HuskFileFilter("JSON Files", ["*.json"])]
+        let pathOpt = p.openFileDialogWithFilters("Import Paceman Requests", filters)
+
+        if pathOpt == null {
+            return ok(JsonValue.ofObject({"cancelled": JsonValue.ofBool(true)}))
+        }
+
+        let raw = File.readText(pathOpt!)?
+        let doc = json.parseObject(raw)?
+        return ok(JsonValue.ofObject({"cancelled": JsonValue.ofBool(false), "path": JsonValue.ofString(pathOpt!), "data": doc}))
+    })
+
+    let _ = p.bindString("clipboard_copy", (text: string) -> string => {
+        let _ = p.setClipboard(text)
+        return "copied"
+    })
+
+    let _ = p.bindJson("window_action", (params: JsonValue) -> Result<JsonValue, string> => {
+        let obj = _asObj(params)
+        let action = _jsonStrField(obj, "action", "")
+
+        if action == "minimize" {
+            let _ = p.minimize()
+        } else {
+            if action == "toggle_maximize" {
+                if p.isMaximized() {
+                    let _ = p.unmaximize()
+                } else {
+                    let _ = p.maximize()
+                }
+            } else {
+                if action == "maximize" {
+                    let _ = p.maximize()
+                } else {
+                    if action == "unmaximize" {
+                        let _ = p.unmaximize()
+                    } else {
+                        if action == "fullscreen" {
+                            let _ = p.setFullscreen(true)
+                        } else {
+                            if action == "unfullscreen" {
+                                let _ = p.setFullscreen(false)
+                            } else {
+                                if action == "center" {
+                                    let _ = p.center()
+                                } else {
+                                    if action == "focus" {
+                                        let _ = p.focus()
+                                    } else {
+                                        if action == "close" {
+                                            p.terminate()
+                                            return ok(JsonValue.ofObject({"action": JsonValue.ofString(action), "maximized": JsonValue.ofBool(false)}))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return ok(JsonValue.ofObject({"action": JsonValue.ofString(action), "maximized": JsonValue.ofBool(p.isMaximized())}))
+    })
+
+    let _ = p.bindJson("open_external", (params: JsonValue) -> Result<JsonValue, string> => {
+        let obj = _asObj(params)
+        let targetUrl = _jsonStrField(obj, "url", "").trim()
+        let opened = p.openExternal(targetUrl)
+        return ok(JsonValue.ofObject({"opened": JsonValue.ofBool(opened)}))
+    })
+}
+
+fn main() {
+    match PacemanStore.open("paceman.db") {
+        error(err) => {
+            println("Failed to open SQLite store: ${err}")
+        }
+        ok(store) => {
+            let manifest = match HuskManifest.load("pace.toml") {
+                ok(m) => m
+                error(_) => HuskManifest()
+            }
+            let useDev = env.get("HUSK_DEV") == "1"
+            let worker = HttpWorker()
+            match Husk.create(manifest.window) {
+                ok(p) => {
+                    _registerBindings(p, store, worker)
+                    let _ = p.onClose(() -> Unit => {
+                        worker.close()
+                        store.close()
+                    })
+                    let _ = p.openApp(manifest, useDev)
+                    p.run()
+                }
+                error(err) => {
+                    store.close()
+                    println("Could not open Husk window: ${err}")
+                }
+            }
+        }
+    }
+}

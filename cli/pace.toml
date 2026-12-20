@@ -1,0 +1,11 @@
+[package]
+name = "pace_husk"
+version = "0.1.0"
+description = "CLI runner for Husk desktop apps (dev/build orchestration from pace.toml)"
+license = "MIT"
+
+[environment]
+sdk = ">=0.3.0"
+
+[dependencies]
+husk = { path = ".." }

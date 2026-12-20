@@ -1,0 +1,31 @@
+[package]
+name = "paceman"
+version = "0.2.0"
+
+[environment]
+sdk = ">=0.3.0"
+
+[dependencies]
+husk = { path = ".." }
+sqlite = "^0.3.0"
+
+[tool.husk]
+title = "Paceman"
+icon = "assets/paceman.svg"
+width = 1280
+height = 820
+minWidth = 860
+minHeight = 560
+centered = true
+maximized = true
+decorated = false
+devTools = true
+backgroundColor = "#191919"
+
+[tool.husk.build]
+devUrl = "http://localhost:3000"
+frontendDist = "web/dist/client"
+spaEntry = "_shell.html"
+scheme = "app"
+beforeDevCommand = "bun run --cwd web dev"
+beforeBuildCommand = "bun run --cwd web build"

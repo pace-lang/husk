@@ -1,0 +1,184 @@
+import husk
+
+fn main() {
+    // Asset & MIME helpers
+    let asset = HuskAsset("<h1>hi</h1>")
+    assert(asset.content == "<h1>hi</h1>", "HuskAsset should store content")
+    assert(asset.mimeType == "text/html", "HuskAsset default mimeType should be text/html")
+    assert(mimeTypeForPath("/app/index.html") == "text/html", "html mime type")
+    assert(mimeTypeForPath("/app/style.css") == "text/css", "css mime type")
+    assert(mimeTypeForPath("/app/main.js") == "application/javascript", "js mime type")
+    assert(mimeTypeForPath("/app/data.json") == "application/json", "json mime type")
+    assert(mimeTypeForPath("/app/logo.svg") == "image/svg+xml", "svg mime type")
+    assert(mimeTypeForPath("/app/HERO.PNG?v=2#top") == "image/png", "case-insensitive + query-stripped mime type")
+    assert(mimeTypeForPath("/app/photo.avif") == "image/avif", "avif mime type")
+    assert(mimeTypeForPath("/app/video.mp4") == "video/mp4", "mp4 mime type")
+    assert(mimeTypeForPath("/app/doc.pdf") == "application/pdf", "pdf mime type")
+    assert(mimeTypeForPath("/app/feed.xml") == "application/xml", "xml mime type")
+    assert(mimeTypeForPath("/app/data.csv") == "text/csv", "csv mime type")
+    assert(mimeTypeForPath("/app/bin.dat") == "application/octet-stream", "fallback mime type")
+
+    // Path traversal & SPA fallback tests in readAssetFromDir
+    match readAssetFromDir("example/assets", "/../pace.toml") {
+        ok(_) => assert(false, "dot-dot segment should be rejected")
+        error(e) => assert(e == "Invalid path", "traversal should return Invalid path")
+    }
+
+    match readAssetFromDir("example/assets", "/%2e%2e/pace.toml") {
+        ok(_) => assert(false, "encoded dot-dot segment should be rejected")
+        error(e) => assert(e == "Invalid path", "encoded traversal should return Invalid path")
+    }
+
+    match readAssetFromDir("example/assets", "/paceman.svg?v=123#hash") {
+        ok(a) => assert(a.mimeType == "image/svg+xml", "query/fragment stripped asset should load")
+        error(e) => assert(false, "valid asset with query should load: ${e}")
+    }
+
+    match readAssetFromDir("example/assets", "/users/john.doe", true, "paceman.svg") {
+        ok(a) => assert(a.mimeType == "image/svg+xml", "SPA dot-in-route should fall back to configured spaEntry")
+        error(e) => assert(false, "SPA dot-in-route fallback should succeed: ${e}")
+    }
+
+    match readAssetFromDir("example/assets", "/does-not-exist.png", true) {
+        ok(_) => assert(false, "missing asset with known extension should return error")
+        error(e) => assert(e.len > 0, "missing asset error should be non-empty")
+    }
+
+    let schemeReq = HuskSchemeRequest("app", "/search", "q=husk&page=2", "app://localhost/search?q=husk&page=2")
+    let qp = schemeReq.queryParams()
+    assert(qp.get("q") == "husk" && qp.get("page") == "2", "HuskSchemeRequest.queryParams should parse query")
+
+    // Manifest parsing ([tool.husk] + [tool.husk.build])
+    let rawToml = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[tool.husk]\ntitle = \"Demo App\"\nwidth = 1200\nheight = 800\ncentered = true\ndevTools = true\nbackgroundColor = \"#0b1120\"\n\n[tool.husk.build]\ndevUrl = \"http://localhost:3000\"\nfrontendDist = \"web/dist/client\"\nspaEntry = \"_shell.html\"\nscheme = \"app\"\n"
+
+    match HuskManifest.parse(rawToml) {
+        ok(m) => {
+            assert(m.window.title == "Demo App", "manifest title should parse")
+            assert(m.window.width == 1200 && m.window.height == 800, "manifest size should parse")
+            assert(m.window.centered && m.window.devTools, "manifest flags should parse")
+            assert(m.window.backgroundColor == "#0b1120", "manifest backgroundColor should parse")
+            assert(m.build.devUrl == "http://localhost:3000", "manifest devUrl should parse")
+            assert(m.build.frontendDist == "web/dist/client", "manifest frontendDist should parse")
+            assert(m.build.spaEntry == "_shell.html", "manifest spaEntry should parse")
+            assert(m.build.scheme == "app", "manifest scheme should parse")
+            assert(m.build.beforeDevCommand == "", "default beforeDevCommand should be empty")
+            assert(m.build.beforeBuildCommand == "", "default beforeBuildCommand should be empty")
+        }
+        error(e) => {
+            assert(false, "HuskManifest.parse should succeed: ${e}")
+        }
+    }
+
+    let hookToml = "[tool.husk.build]\ndevUrl = \"http://localhost:5173\"\nbeforeDevCommand = \"bun run dev\"\nbeforeBuildCommand = \"bun run build\"\n"
+    match HuskManifest.parse(hookToml) {
+        ok(m) => {
+            assert(m.build.beforeDevCommand == "bun run dev", "beforeDevCommand should parse")
+            assert(m.build.beforeBuildCommand == "bun run build", "beforeBuildCommand should parse")
+        }
+        error(e) => {
+            assert(false, "HuskManifest.parse with build hooks should succeed: ${e}")
+        }
+    }
+
+    // Default configuration
+    let def = HuskConfig()
+    assert(def.title == "Husk App", "default title should be Husk App")
+    assert(def.width == 1024, "default width should be 1024")
+    assert(def.height == 768, "default height should be 768")
+    assert(def.resizable, "default resizable should be true")
+    assert(!def.devTools, "default devTools should be false")
+    assert(def.userAgent == "", "default userAgent should be empty")
+    assert(def.minWidth == 0 && def.minHeight == 0, "default min size should be 0")
+    assert(def.decorated, "default decorated should be true")
+    assert(!def.maximized, "default maximized should be false")
+    assert(!def.fullscreen, "default fullscreen should be false")
+    assert(!def.centered, "default centered should be false")
+    assert(def.initScript == "", "default initScript should be empty")
+    assert(def.backgroundColor == "", "default backgroundColor should be empty")
+
+    // Fluent builder chain
+    let cfg = HuskConfig().withTitle("Husk Test").withSize(800, 600).withMinSize(320, 240).withResizable(false).withDecorated(false).withMaximized(true).withFullscreen(false).withCentered(true).withDevTools(true).withUserAgent("HuskTest/0.1").withInitScript("window.__huskBooted = true;").withBackgroundColor("#0b1120").withIcon("icon.png").withOpenExternalLinks(false)
+
+    assert(cfg.title == "Husk Test", "withTitle should update title")
+    assert(cfg.width == 800, "withSize should update width")
+    assert(cfg.height == 600, "withSize should update height")
+    assert(cfg.minWidth == 320 && cfg.minHeight == 240, "withMinSize should update min dimensions")
+    assert(!cfg.resizable, "withResizable should update resizable")
+    assert(!cfg.decorated, "withDecorated should update decorated")
+    assert(cfg.maximized, "withMaximized should update maximized")
+    assert(!cfg.fullscreen, "withFullscreen should update fullscreen")
+    assert(cfg.centered, "withCentered should update centered")
+    assert(cfg.devTools, "withDevTools should update devTools")
+    assert(cfg.userAgent == "HuskTest/0.1", "withUserAgent should update userAgent")
+    assert(cfg.initScript == "window.__huskBooted = true;", "withInitScript should update initScript")
+    assert(cfg.backgroundColor == "#0b1120", "withBackgroundColor should update backgroundColor")
+    assert(cfg.icon == "icon.png", "withIcon should update icon")
+    assert(!cfg.openExternalLinks, "withOpenExternalLinks should update flag")
+
+    let filter = HuskFileFilter("JSON", ["*.json"])
+    assert(filter.name == "JSON" && filter.patterns.len == 1, "HuskFileFilter should store name and patterns")
+
+    // Window creation (succeeds when a display is present, returns Err when headless)
+    let res = Husk.create(cfg)
+
+    match res {
+        ok(p) => {
+            assert(!p.isClosed(), "newly created husk should be open")
+            var closedCalled = false
+            let _ = p.setTitle("Updated").setSize(640, 480).setMinSize(300, 200).setMaxSize(1920, 1080).setPosition(100, 100).focus().setResizable(true).setDecorated(true).setBackgroundColor("#111827").center().maximize().unmaximize().minimize().setFullscreen(true).setFullscreen(false).hide().show().addInitScript("window.__extra = 1;").onTitleChanged((_t: string) -> Unit => {
+            }).onNewWindow((_u: string) -> Unit => {
+            }).onClose(() -> Unit => {
+                closedCalled = true
+            }).bind("ping", (arg: string) -> string => {
+                return "\"pong:${arg}\""
+            }).bindString("echo", (s: string) -> string => {
+                return "echo:${s}"
+            }).bindUnit("noop", () -> Unit => {
+            }).bindAsync("async_echo", (raw: string, reply: HuskReply) -> Unit => {
+                reply.resolveString(raw)
+            }).unbind("ping").unbind("async_echo").setHtml("<html><head><title>Test</title></head><body><h1>Husk</h1></body></html>")
+            assert(!p.canGoBack(), "fresh husk should not have back history")
+            assert(!p.canGoForward(), "fresh husk should not have forward history")
+            let _ = p.reload().stopLoading().goBack().goForward()
+            let sz = p.getSize()
+            let pos = p.getPosition()
+            assert(sz.width >= 0 && sz.height >= 0, "getSize should return non-negative dimensions")
+            assert(pos.x >= -10000 && pos.y >= -10000, "getPosition should return coordinates")
+            assert(!p.isFullscreen(), "husk should not be fullscreen after setFullscreen(false)")
+            let _ = p.isMaximized()
+            p.evalAsync("1 + 1", (_res: Result<string, string>) -> Unit => {
+            })
+            let _ = p.getTitle()
+            let _ = p.getUrl()
+            let emitRes = p.emit("tick", "{\"n\":1}")
+            match emitRes {
+                ok(_) => {
+                }
+                error(e) => {
+                    assert(false, "emit on open husk should succeed: ${e}")
+                }
+            }
+            let _ = p.registerScheme("app", (path: string) -> Result<HuskAsset, string> => {
+                if path == "/hello" {
+                    return ok(HuskAsset("<h1>Hello from app://</h1>"))
+                }
+
+                return error("Not found: ${path}")
+            }).navigate("app://localhost/hello")
+            let _ = p.setClipboard("husk-clipboard-test")
+            let _ = p.getClipboard()
+            p.terminate()
+            assert(p.isClosed(), "terminated husk should report closed")
+            assert(closedCalled, "onClose callback should fire on terminate")
+            assert(p.openFileDialog("Open") == null, "closed husk openFileDialog should return null")
+            assert(p.openFilesDialog("Open Many").len == 0, "closed husk openFilesDialog should return empty")
+            assert(p.saveFileDialog("Save", "out.txt") == null, "closed husk saveFileDialog should return null")
+            assert(p.openFolderDialog("Folder") == null, "closed husk openFolderDialog should return null")
+            assert(!p.confirmDialog("Confirm", "Noop"), "closed husk confirmDialog should return false")
+            assert(p.getClipboard() == null, "closed husk getClipboard should return null")
+        }
+        error(msg) => {
+            assert(msg.len > 0, "headless error message should be non-empty")
+        }
+    }
+}

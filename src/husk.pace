@@ -1,0 +1,318 @@
+/// Core desktop WebView window (`Husk`) lifecycle and platform-neutral IPC/event runtime.
+
+import husk.assets { HuskAsset, HuskSchemeRequest }
+import husk.backend { HuskBackend, HuskBackendCallbacks }
+import husk.backend_linux { createLinuxBackend }
+import husk.config { HuskConfig }
+import std.json as json
+import std.json { JsonValue }
+
+class _HuskRegistry {
+    var husks: Map<int, Husk>
+    var nextId: int
+
+    fn init() {
+        self.husks = {}
+        self.nextId = 1
+    }
+}
+
+let _registry: _HuskRegistry = _HuskRegistry()
+
+export fn enqueueHuskEval(huskId: int, js: string) -> Unit {
+    let pOpt = _registry.husks.get(huskId)
+
+    if pOpt != null {
+        let p = pOpt!
+
+        if !p.isClosed() {
+            p._backend.dispatch(() -> Unit => {
+                let _ = p._backend.eval(js)
+            })
+        }
+    }
+}
+
+/// Sendable handle for resolving or rejecting an asynchronous IPC request from any thread or actor.
+export struct HuskReply {
+    var _huskId: int
+    var _reqId: string
+
+    /// Resolves the JS `Promise` with a raw JSON-encoded value string.
+    fn resolve(valJson: string) -> Unit {
+        let valLit = json.encode(valJson)
+        enqueueHuskEval(self._huskId, "window.__huskResolve(${self._reqId}, ${valLit});")
+    }
+
+    /// Resolves the JS `Promise` with a plain string (automatically JSON-encoded).
+    fn resolveString(value: string) -> Unit {
+        self.resolve(json.encode(value))
+    }
+
+    /// Resolves the JS `Promise` with a `JsonValue`.
+    fn resolveJson(value: JsonValue) -> Unit {
+        self.resolve(json.encode(value))
+    }
+
+    /// Rejects the JS `Promise` with an error message.
+    fn reject(errMsg: string) -> Unit {
+        let errLit = json.encode(errMsg)
+        enqueueHuskEval(self._huskId, "window.__huskReject(${self._reqId}, ${errLit});")
+    }
+
+    /// Pushes an event with a JSON payload to JS listeners from any thread or actor.
+    fn emit(event: string, payloadJson: string) -> Unit {
+        let evLit = json.encode(event)
+        let payloadLit = json.encode(payloadJson)
+        enqueueHuskEval(self._huskId, "window.husk && window.husk._emitRaw(${evLit}, ${payloadLit});")
+    }
+}
+
+fn _handleScriptMessage(p: Husk, msgText: string) -> Unit {
+    match json.parseObject(msgText) {
+        error(_) => {
+            return
+        }
+        ok(obj) => {
+            let evalIdVal = obj.get("__evalId")
+
+            if evalIdVal != null {
+                let evalId = evalIdVal!.asInt() ?? 0
+                let cbOpt = p._evalCallbacks.get(evalId)
+
+                if cbOpt != null {
+                    let _ = p._evalCallbacks.remove(evalId)
+                    let okVal = obj.get("ok")
+                    let isOk = if okVal != null {
+                        okVal!.asBool() ?? false
+                    } else {
+                        false
+                    }
+                    let valObj = obj.get("value")
+                    let valStr = if valObj != null {
+                        valObj!.asString() ?? ""
+                    } else {
+                        ""
+                    }
+                    let cb = cbOpt!
+
+                    if isOk {
+                        cb(ok(valStr))
+                    } else {
+                        cb(error(valStr))
+                    }
+                }
+
+                return
+            }
+
+            let idVal = obj.get("id")
+            let methodVal = obj.get("method")
+
+            if idVal == null || methodVal == null {
+                return
+            }
+
+            let reqId = json.encode(idVal!)
+            let method = methodVal!.asString() ?? ""
+            let paramsVal = obj.get("params")
+            let paramsJson = if paramsVal != null {
+                json.encode(paramsVal!)
+            } else {
+                "null"
+            }
+            let handlerOpt = p._handlers.get(method)
+
+            if handlerOpt != null {
+                let handler = handlerOpt!
+                let replyJs = match handler(paramsJson) {
+                    ok(valJson) => {
+                        let valLit = json.encode(valJson)
+                        "window.__huskResolve(${reqId}, ${valLit});"
+                    }
+                    error(errMsg) => {
+                        let errLit = json.encode(errMsg)
+                        "window.__huskReject(${reqId}, ${errLit});"
+                    }
+                }
+                let _ = p._backend.eval(replyJs)
+            } else {
+                let asyncOpt = p._asyncHandlers.get(method)
+
+                if asyncOpt != null {
+                    let asyncHandler = asyncOpt!
+                    asyncHandler(paramsJson, HuskReply(_huskId: p._id, _reqId: reqId))
+                } else {
+                    let errLit = json.encode("Unknown bound method: ${method}")
+                    let _ = p._backend.eval("window.__huskReject(${reqId}, ${errLit});")
+                }
+            }
+        }
+    }
+}
+
+/// A native desktop WebView window backed by a `HuskBackend`.
+export class Husk {
+    var _id: int
+    var _backend: dyn HuskBackend
+    var _closed: bool
+    var _nextEvalId: int
+    var _handlers: Map<string, (string) -> Result<string, string>>
+    var _asyncHandlers: Map<string, (string, HuskReply) -> Unit>
+    var _evalCallbacks: Map<int, (Result<string, string>) -> Unit>
+    var _schemeHandlers: Map<string, (string) -> Result<HuskAsset, string>>
+    var _schemeRequestHandlers: Map<string, (HuskSchemeRequest) -> Result<HuskAsset, string>>
+    var _onCloseCb: (() -> Unit)?
+    var _onTitleCb: ((string) -> Unit)?
+    var _onNewWindowCb: ((string) -> Unit)?
+
+    fn init(id: int, backend: dyn HuskBackend) {
+        self._id = id
+        self._backend = backend
+        self._closed = false
+        self._nextEvalId = 1
+        self._handlers = {}
+        self._asyncHandlers = {}
+        self._evalCallbacks = {}
+        self._schemeHandlers = {}
+        self._schemeRequestHandlers = {}
+        self._onCloseCb = null
+        self._onTitleCb = null
+        self._onNewWindowCb = null
+    }
+
+    /// Creates a new `Husk` desktop window using `config` and the default OS backend.
+    static fn create(config: HuskConfig = HuskConfig()) -> Result<Husk, string> {
+        let huskId = _registry.nextId
+        _registry.nextId = huskId + 1
+        let openExternal = config.openExternalLinks
+
+        let callbacks = HuskBackendCallbacks(
+            (msg: string) -> Unit => {
+                let pOpt = _registry.husks.get(huskId)
+
+                if pOpt != null {
+                    _handleScriptMessage(pOpt!, msg)
+                }
+            },
+            (title: string) -> Unit => {
+                let pOpt = _registry.husks.get(huskId)
+
+                if pOpt != null && pOpt!._onTitleCb != null {
+                    let cb = pOpt!._onTitleCb!
+                    cb(title)
+                }
+            },
+            (uri: string) -> Unit => {
+                let pOpt = _registry.husks.get(huskId)
+
+                if pOpt != null {
+                    let p = pOpt!
+
+                    if p._onNewWindowCb != null {
+                        let cb = p._onNewWindowCb!
+                        cb(uri)
+                    } else if openExternal && (uri.startsWith("http://") || uri.startsWith("https://")) {
+                        let _ = p._backend.openExternal(uri)
+                    }
+                }
+            },
+            () -> Unit => {
+                let pOpt = _registry.husks.get(huskId)
+
+                if pOpt != null {
+                    let p = pOpt!
+
+                    if p._onCloseCb != null {
+                        let cb = p._onCloseCb!
+                        cb()
+                    }
+
+                    p._closed = true
+                    p._handlers = {}
+                    p._asyncHandlers = {}
+                    p._evalCallbacks = {}
+                    p._schemeHandlers = {}
+                    p._schemeRequestHandlers = {}
+                    let _ = _registry.husks.remove(huskId)
+                }
+            },
+            (req: HuskSchemeRequest) -> Result<HuskAsset, string> => {
+                let pOpt = _registry.husks.get(huskId)
+
+                if pOpt == null {
+                    return error("No active Husk window for scheme: ${req.scheme}")
+                }
+
+                let p = pOpt!
+                let reqHandlerOpt = p._schemeRequestHandlers.get(req.scheme)
+
+                if reqHandlerOpt != null {
+                    let h = reqHandlerOpt!
+                    return h(req)
+                }
+
+                let handlerOpt = p._schemeHandlers.get(req.scheme)
+
+                if handlerOpt != null {
+                    let h = handlerOpt!
+                    return h(req.path)
+                }
+
+                return error("No handler registered for scheme: ${req.scheme}")
+            },
+        )
+
+        let backend = createLinuxBackend(config, callbacks)?
+        let p = Husk(huskId, backend)
+        _registry.husks[huskId] = p
+        return ok(p)
+    }
+
+    /// Registers a callback invoked when the window is closed.
+    fn onClose(handler: () -> Unit) -> Husk {
+        self._onCloseCb = handler
+        return self
+    }
+
+    /// Registers a callback invoked whenever the WebView document title changes.
+    fn onTitleChanged(handler: (string) -> Unit) -> Husk {
+        self._onTitleCb = handler
+        return self
+    }
+
+    /// Registers a callback invoked when the page requests a new window/external link (`target="_blank"`).
+    fn onNewWindow(handler: (string) -> Unit) -> Husk {
+        self._onNewWindowCb = handler
+        return self
+    }
+
+    /// Schedules `task` to run on the platform main thread (safe to call from any thread or actor).
+    fn dispatch(task: () -> Unit) -> Unit {
+        self._backend.dispatch(task)
+    }
+
+    /// Runs the native event loop until all `Husk` windows are closed.
+    fn run() -> Unit {
+        if !self._closed {
+            self._backend.runLoop()
+        }
+    }
+
+    /// Closes this `Husk` window and quits the event loop if no other `Husk` windows remain.
+    fn terminate() -> Unit {
+        if !self._closed {
+            self._backend.terminate()
+        }
+    }
+
+    /// Returns `true` if this `Husk` window has been closed.
+    fn isClosed() -> bool {
+        return self._closed || self._backend.isClosed()
+    }
+
+    /// Releases native window resources when dropped.
+    fn deinit() {
+        self.terminate()
+    }
+}

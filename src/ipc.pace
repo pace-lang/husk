@@ -1,0 +1,168 @@
+/// Two-way JS <-> Pace IPC, event emission, and script injection extensions on `Husk`.
+
+import husk.husk { Husk, HuskReply }
+import std.json as json
+import std.json { JsonValue }
+
+fn _installJsBindingShim(p: Husk, name: string) -> Unit {
+    if !p.isClosed() {
+        let nameLit = json.encode(name)
+        let shim = "window[${nameLit}] = function(arg) { return window.husk.invoke(${nameLit}, arg); };"
+        p._backend.addInitScript(shim)
+        let _ = p._backend.eval(shim)
+    }
+}
+
+fn _decodeStringArg(argsJson: string) -> string {
+    match json.parse(argsJson) {
+        ok(val) => {
+            return val.asString() ?? argsJson
+        }
+        error(_) => {
+            return argsJson
+        }
+    }
+}
+
+fn _invokeJsonHandler(paramsJson: string, handler: (JsonValue) -> Result<JsonValue, string>) -> Result<string, string> {
+    let parsed = json.parse(paramsJson)?
+    let out = handler(parsed)?
+    return ok(json.encode(out))
+}
+
+/// JS binding, event push, and script evaluation extensions on `Husk`.
+export extension HuskIpcExt on Husk {
+
+    /// Binds a synchronous Pace handler under `name`, exposed to JS as `window.<name>(arg)`
+    /// (and `window.husk.invoke(name, arg)`), returning a `Promise`.
+    fn bind(name: string, handler: (string) -> string) -> Husk {
+        return self.bindResult(name, (paramsJson: string) -> Result<string, string> => {
+            return ok(handler(paramsJson))
+        })
+    }
+
+    /// Binds a string-in / string-out handler, automatically unwrapping and encoding JSON strings.
+    fn bindString(name: string, handler: (string) -> string) -> Husk {
+        return self.bindResult(name, (paramsJson: string) -> Result<string, string> => {
+            return ok(json.encode(handler(_decodeStringArg(paramsJson))))
+        })
+    }
+
+    /// Binds a unit-returning action under `name` (resolves the JS `Promise` with `null`).
+    fn bindUnit(name: string, handler: () -> Unit) -> Husk {
+        return self.bindResult(name, (_paramsJson: string) -> Result<string, string> => {
+            handler()
+            return ok("null")
+        })
+    }
+
+    /// Binds a typed `JsonValue`-in / `Result<JsonValue, string>`-out handler under `name`.
+    fn bindJson(name: string, handler: (JsonValue) -> Result<JsonValue, string>) -> Husk {
+        return self.bindResult(name, (paramsJson: string) -> Result<string, string> => {
+            return _invokeJsonHandler(paramsJson, handler)
+        })
+    }
+
+    /// Binds a `Result`-returning Pace handler under `name`; `Err(msg)` rejects the JS `Promise`.
+    fn bindResult(name: string, handler: (string) -> Result<string, string>) -> Husk {
+        let alreadyBound = self._handlers.containsKey(name) || self._asyncHandlers.containsKey(name)
+        let _ = self._asyncHandlers.remove(name)
+        self._handlers[name] = handler
+
+        if !alreadyBound {
+            _installJsBindingShim(self, name)
+        }
+
+        return self
+    }
+
+    /// Binds a non-blocking handler under `name` that resolves/rejects via `HuskReply` from any thread or actor.
+    fn bindAsync(name: string, handler: (string, HuskReply) -> Unit) -> Husk {
+        let alreadyBound = self._handlers.containsKey(name) || self._asyncHandlers.containsKey(name)
+        let _ = self._handlers.remove(name)
+        self._asyncHandlers[name] = handler
+
+        if !alreadyBound {
+            _installJsBindingShim(self, name)
+        }
+
+        return self
+    }
+
+    /// Binds a non-blocking `JsonValue` handler under `name` that resolves/rejects via `HuskReply`.
+    fn bindJsonAsync(name: string, handler: (JsonValue, HuskReply) -> Unit) -> Husk {
+        return self.bindAsync(name, (paramsJson: string, reply: HuskReply) -> Unit => {
+            match json.parse(paramsJson) {
+                ok(parsed) => handler(parsed, reply)
+                error(errMsg) => reply.reject(errMsg)
+            }
+        })
+    }
+
+    /// Removes a previously bound JS handler and deletes `window.<name>` on the active page.
+    fn unbind(name: string) -> Husk {
+        let _ = self._handlers.remove(name)
+        let _ = self._asyncHandlers.remove(name)
+
+        if !self.isClosed() {
+            let nameLit = json.encode(name)
+            let _ = self._backend.eval("try { delete window[${nameLit}]; } catch (_) {}")
+        }
+
+        return self
+    }
+
+    /// Injects a JavaScript snippet to run at document start on future page loads.
+    fn addInitScript(js: string) -> Husk {
+        if !self.isClosed() && !js.isEmpty {
+            self._backend.addInitScript(js)
+        }
+
+        return self
+    }
+
+    /// Pushes an event with a JSON payload to JS listeners registered via `window.husk.on(event, fn)`.
+    fn emit(event: string, payloadJson: string) -> Result<Unit, string> {
+        let evLit = json.encode(event)
+        let payloadLit = json.encode(payloadJson)
+        return self.eval("window.husk && window.husk._emitRaw(${evLit}, ${payloadLit});")
+    }
+
+    /// Pushes an event with a `JsonValue` payload to JS listeners.
+    fn emitJson(event: string, payload: JsonValue) -> Result<Unit, string> {
+        return self.emit(event, json.encode(payload))
+    }
+
+    /// Evaluates JavaScript code inside the WebView.
+    fn eval(js: string) -> Result<Unit, string> {
+        if self.isClosed() {
+            return error("Husk window is closed")
+        }
+
+        return self._backend.eval(js)
+    }
+
+    /// Evaluates a JS expression/script and invokes `callback` with its stringified JSON result or error.
+    fn evalAsync(js: string, callback: (Result<string, string>) -> Unit) -> Unit {
+        if self.isClosed() {
+            callback(error("Husk window is closed"))
+            return
+        }
+
+        let evalId = self._nextEvalId
+        self._nextEvalId = evalId + 1
+        self._evalCallbacks[evalId] = callback
+
+        let jsLit = json.encode(js)
+        let wrapper = "(function() { try { var __r = (0, eval)(${jsLit}); var __out = typeof __r === 'string' ? __r : JSON.stringify(__r); window.__huskEvalReport(${evalId}, true, __out === undefined ? 'null' : __out); } catch (e) { window.__huskEvalReport(${evalId}, false, e && e.message ? e.message : String(e)); } })();"
+
+        match self._backend.eval(wrapper) {
+            ok(_) => {
+            }
+            error(e) => {
+                let _ = self._evalCallbacks.remove(evalId)
+                callback(error(e))
+            }
+        }
+    }
+}

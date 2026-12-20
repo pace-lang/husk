@@ -1,0 +1,7 @@
+/build
+/target
+/.pace
+/.pace_cache
+*.db
+*.db-shm
+*.db-wal

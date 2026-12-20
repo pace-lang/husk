@@ -1,0 +1,115 @@
+@cfg(os = "linux")
+@link("pkg-config:webkit2gtk-4.1")
+@link("pkg-config:gtk+-3.0")
+export extern "C" {
+    // GTK3 Window & Main Loop
+    fn g_set_prgname(prgname: CStr) -> Unit
+    fn g_set_application_name(applicationName: CStr) -> Unit
+    fn gtk_init_check(argc: Ptr, argv: Ptr) -> c_int
+    fn gtk_window_new(windowType: c_int) -> Ptr
+    fn gtk_window_set_title(window: Ptr, title: CStr) -> Unit
+    fn gtk_window_set_default_size(window: Ptr, width: c_int, height: c_int) -> Unit
+    fn gtk_window_get_size(window: Ptr, width: Ptr, height: Ptr) -> Unit
+    fn gtk_window_get_position(window: Ptr, rootX: Ptr, rootY: Ptr) -> Unit
+    fn gtk_window_move(window: Ptr, x: c_int, y: c_int) -> Unit
+    fn gtk_window_present(window: Ptr) -> Unit
+    fn gtk_window_is_maximized(window: Ptr) -> c_int
+    fn gtk_window_set_icon_from_file(window: Ptr, filename: CStr, err: Ptr) -> c_int
+    fn gtk_window_set_geometry_hints(window: Ptr, geometryWidget: Ptr, geometry: Ptr, geomMask: c_int) -> Unit
+    fn gtk_window_set_resizable(window: Ptr, resizable: c_int) -> Unit
+    fn gtk_window_set_decorated(window: Ptr, setting: c_int) -> Unit
+    fn gtk_window_set_position(window: Ptr, position: c_int) -> Unit
+    fn gtk_window_maximize(window: Ptr) -> Unit
+    fn gtk_window_unmaximize(window: Ptr) -> Unit
+    fn gtk_window_iconify(window: Ptr) -> Unit
+    fn gtk_window_fullscreen(window: Ptr) -> Unit
+    fn gtk_window_unfullscreen(window: Ptr) -> Unit
+    fn gtk_container_add(container: Ptr, widget: Ptr) -> Unit
+    fn gtk_widget_set_size_request(widget: Ptr, width: c_int, height: c_int) -> Unit
+    fn gtk_widget_show_all(widget: Ptr) -> Unit
+    fn gtk_widget_hide(widget: Ptr) -> Unit
+    fn gtk_widget_destroy(widget: Ptr) -> Unit
+    fn gtk_file_chooser_native_new(title: CStr, parent: Ptr, action: c_int, acceptLabel: Ptr, cancelLabel: Ptr) -> Ptr
+    fn gtk_native_dialog_run(dialog: Ptr) -> c_int
+    fn gtk_native_dialog_destroy(dialog: Ptr) -> Unit
+    fn gtk_file_chooser_set_current_name(chooser: Ptr, name: CStr) -> Unit
+    fn gtk_file_chooser_set_do_overwrite_confirmation(chooser: Ptr, doOverwrite: c_int) -> Unit
+    fn gtk_file_chooser_set_select_multiple(chooser: Ptr, selectMultiple: c_int) -> Unit
+    fn gtk_file_chooser_get_filename(chooser: Ptr) -> CStr
+    fn gtk_file_chooser_get_filenames(chooser: Ptr) -> Ptr
+    fn gtk_file_chooser_add_filter(chooser: Ptr, filter: Ptr) -> Unit
+    fn gtk_file_filter_new() -> Ptr
+    fn gtk_file_filter_set_name(filter: Ptr, name: CStr) -> Unit
+    fn gtk_file_filter_add_pattern(filter: Ptr, pattern: CStr) -> Unit
+    fn gtk_show_uri_on_window(parent: Ptr, uri: CStr, timestamp: u32, err: Ptr) -> c_int
+    fn g_slist_free(list: Ptr) -> Unit
+    fn g_slist_length(list: Ptr) -> u32
+    fn g_slist_nth_data(list: Ptr, n: u32) -> CStr
+    fn gtk_message_dialog_new(parent: Ptr, flags: c_int, msgType: c_int, buttons: c_int, fmt: CStr, msg: CStr) -> Ptr
+    fn gtk_dialog_run(dialog: Ptr) -> c_int
+    fn gdk_atom_intern(atomName: CStr, onlyIfExists: c_int) -> Ptr
+    fn gtk_clipboard_get(selection: Ptr) -> Ptr
+    fn gtk_clipboard_set_text(clipboard: Ptr, text: CStr, len: c_int) -> Unit
+    fn gtk_clipboard_wait_for_text(clipboard: Ptr) -> CStr
+    // GLib / GObject Signals, Memory & Idle Dispatch
+    fn g_object_unref(object: Ptr) -> Unit
+    fn g_bytes_new(data: Ptr, size: u64) -> Ptr
+    fn g_bytes_unref(bytes: Ptr) -> Unit
+    fn g_memory_input_stream_new_from_bytes(bytes: Ptr) -> Ptr
+    fn g_quark_from_string(str: CStr) -> u32
+    fn g_error_new_literal(domain: u32, code: c_int, message: CStr) -> Ptr
+    fn g_error_free(err: Ptr) -> Unit
+    fn gtk_main() -> Unit
+    fn gtk_main_level() -> u32
+    fn gtk_main_quit() -> Unit
+    fn g_signal_connect_data(instance: Ptr, detailedSignal: CStr, cHandler: (Ptr, Ptr, Ptr) -> Unit, data: Ptr, destroyData: Ptr, connectFlags: c_int) -> u64
+    fn g_signal_connect_object(instance: Ptr, detailedSignal: CStr, cHandler: (Ptr, Ptr, c_int, Ptr) -> c_int, gobject: Ptr, connectFlags: c_int) -> u64
+    fn g_cclosure_new(callbackFunc: (Ptr, Ptr, Ptr, Ptr, Ptr) -> c_int, userData: Ptr, destroyData: Ptr) -> Ptr
+    fn g_signal_connect_closure(instance: Ptr, detailedSignal: CStr, closure: Ptr, after: c_int) -> u64
+    fn g_idle_add(function: (Ptr) -> c_int, data: Ptr) -> u32
+    fn g_mutex_init(mutex: Ptr) -> Unit
+    fn g_mutex_lock(mutex: Ptr) -> Unit
+    fn g_mutex_unlock(mutex: Ptr) -> Unit
+    fn g_free(mem: Ptr) -> Unit
+    @cname("g_free")
+    fn g_free_cstr(mem: CStr) -> Unit
+    fn g_malloc(nBytes: u64) -> Ptr
+    fn gdk_rgba_parse(rgba: Ptr, spec: CStr) -> c_int
+    // WebKitGTK WebView, Navigation & Settings
+    fn webkit_web_view_new() -> Ptr
+    fn webkit_web_view_set_background_color(webView: Ptr, rgba: Ptr) -> Unit
+    fn webkit_web_view_get_user_content_manager(webView: Ptr) -> Ptr
+    fn webkit_web_view_load_uri(webView: Ptr, uri: CStr) -> Unit
+    fn webkit_web_view_load_html(webView: Ptr, content: CStr, baseUri: CStr) -> Unit
+    fn webkit_web_view_reload(webView: Ptr) -> Unit
+    fn webkit_web_view_go_back(webView: Ptr) -> Unit
+    fn webkit_web_view_go_forward(webView: Ptr) -> Unit
+    fn webkit_web_view_stop_loading(webView: Ptr) -> Unit
+    fn webkit_web_view_can_go_back(webView: Ptr) -> c_int
+    fn webkit_web_view_can_go_forward(webView: Ptr) -> c_int
+    fn webkit_web_view_get_title(webView: Ptr) -> CStr
+    fn webkit_web_view_get_uri(webView: Ptr) -> CStr
+    fn webkit_web_view_evaluate_javascript(webView: Ptr, script: CStr, length: i64, worldName: Ptr, sourceUri: Ptr, cancellable: Ptr, callback: Ptr, userData: Ptr) -> Unit
+    fn webkit_web_view_get_settings(webView: Ptr) -> Ptr
+    fn webkit_web_view_get_context(webView: Ptr) -> Ptr
+    fn webkit_web_context_register_uri_scheme(context: Ptr, scheme: CStr, callback: (Ptr, Ptr) -> Unit, userData: Ptr, userDataDestroyNotify: Ptr) -> Unit
+    fn webkit_uri_scheme_request_get_scheme(request: Ptr) -> CStr
+    fn webkit_uri_scheme_request_get_path(request: Ptr) -> CStr
+    fn webkit_uri_scheme_request_get_uri(request: Ptr) -> CStr
+    fn webkit_uri_scheme_request_get_web_view(request: Ptr) -> Ptr
+    fn webkit_navigation_action_get_request(navigation: Ptr) -> Ptr
+    fn webkit_navigation_policy_decision_get_navigation_action(decision: Ptr) -> Ptr
+    fn webkit_uri_request_get_uri(request: Ptr) -> CStr
+    fn webkit_policy_decision_ignore(decision: Ptr) -> Unit
+    fn webkit_uri_scheme_request_finish(request: Ptr, stream: Ptr, streamLength: i64, contentType: CStr) -> Unit
+    fn webkit_uri_scheme_request_finish_error(request: Ptr, err: Ptr) -> Unit
+    fn webkit_settings_set_enable_developer_extras(settings: Ptr, enabled: c_int) -> Unit
+    fn webkit_settings_set_user_agent(settings: Ptr, userAgent: CStr) -> Unit
+    // WebKitGTK UserContentManager & JSC IPC
+    fn webkit_user_content_manager_register_script_message_handler(manager: Ptr, name: CStr) -> c_int
+    fn webkit_user_content_manager_add_script(manager: Ptr, script: Ptr) -> Unit
+    fn webkit_user_script_new(source: CStr, injectedFrames: c_int, injectionTime: c_int, allowList: Ptr, blockList: Ptr) -> Ptr
+    fn webkit_user_script_unref(script: Ptr) -> Unit
+    fn webkit_javascript_result_get_js_value(jsResult: Ptr) -> Ptr
+    fn jsc_value_to_string(value: Ptr) -> CStr
+}

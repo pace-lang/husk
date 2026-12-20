@@ -1,0 +1,231 @@
+/// In-memory asset representation and MIME type helpers for custom URI schemes.
+
+import std.io { File }
+import std.url as url
+
+/// An in-memory asset (text or binary `Bytes`) returned by a custom URI scheme handler.
+export class HuskAsset {
+    var content: string
+    var data: Bytes?
+    var mimeType: string
+
+    fn init(content: string, mimeType: string = "text/html") {
+        self.content = content
+        self.data = null
+        self.mimeType = mimeType
+    }
+
+    /// Creates a binary `HuskAsset` from `Bytes`.
+    static fn fromBytes(data: Bytes, mimeType: string = "application/octet-stream") -> HuskAsset {
+        let asset = HuskAsset("", mimeType)
+        asset.data = data
+        return asset
+    }
+}
+
+/// Parsed incoming custom URI scheme request passed to `registerSchemeRequest`.
+export class HuskSchemeRequest {
+    var scheme: string
+    var path: string
+    var query: string
+    var uri: string
+
+    fn init(scheme: string, path: string, query: string, uri: string) {
+        self.scheme = scheme
+        self.path = path
+        self.query = query
+        self.uri = uri
+    }
+
+    /// Parses the URL query string (`?a=1&b=2`) into a `Map<string, string>`.
+    fn queryParams() -> Map<string, string> {
+        if self.query.isEmpty {
+            return {}
+        }
+
+        return url.parseQuery(self.query)
+    }
+}
+
+fn _stripQueryAndFragment(raw: string) -> string {
+    var s = raw
+    let hashIdx = s.indexOf("#")
+
+    if hashIdx >= 0 {
+        s = s.slice(0, hashIdx)
+    }
+
+    let qIdx = s.indexOf("?")
+
+    if qIdx >= 0 {
+        s = s.slice(0, qIdx)
+    }
+
+    return s
+}
+
+/// Returns a MIME type string inferred from a file extension (case-insensitive, ignoring `?query` / `#fragment`).
+export fn mimeTypeForPath(path: string) -> string {
+    let clean = _stripQueryAndFragment(path).toLower()
+
+    if clean.endsWith(".html") || clean.endsWith(".htm") {
+        return "text/html"
+    }
+
+    if clean.endsWith(".css") {
+        return "text/css"
+    }
+
+    if clean.endsWith(".js") || clean.endsWith(".mjs") {
+        return "application/javascript"
+    }
+
+    if clean.endsWith(".json") || clean.endsWith(".map") {
+        return "application/json"
+    }
+
+    if clean.endsWith(".webmanifest") {
+        return "application/manifest+json"
+    }
+
+    if clean.endsWith(".xml") {
+        return "application/xml"
+    }
+
+    if clean.endsWith(".svg") {
+        return "image/svg+xml"
+    }
+
+    if clean.endsWith(".png") {
+        return "image/png"
+    }
+
+    if clean.endsWith(".jpg") || clean.endsWith(".jpeg") {
+        return "image/jpeg"
+    }
+
+    if clean.endsWith(".gif") {
+        return "image/gif"
+    }
+
+    if clean.endsWith(".webp") {
+        return "image/webp"
+    }
+
+    if clean.endsWith(".avif") {
+        return "image/avif"
+    }
+
+    if clean.endsWith(".ico") {
+        return "image/x-icon"
+    }
+
+    if clean.endsWith(".wasm") {
+        return "application/wasm"
+    }
+
+    if clean.endsWith(".pdf") {
+        return "application/pdf"
+    }
+
+    if clean.endsWith(".woff2") {
+        return "font/woff2"
+    }
+
+    if clean.endsWith(".woff") {
+        return "font/woff"
+    }
+
+    if clean.endsWith(".ttf") {
+        return "font/ttf"
+    }
+
+    if clean.endsWith(".otf") {
+        return "font/otf"
+    }
+
+    if clean.endsWith(".mp4") {
+        return "video/mp4"
+    }
+
+    if clean.endsWith(".webm") {
+        return "video/webm"
+    }
+
+    if clean.endsWith(".mp3") {
+        return "audio/mpeg"
+    }
+
+    if clean.endsWith(".wav") {
+        return "audio/wav"
+    }
+
+    if clean.endsWith(".csv") {
+        return "text/csv"
+    }
+
+    if clean.endsWith(".txt") || clean.endsWith(".md") {
+        return "text/plain"
+    }
+
+    return "application/octet-stream"
+}
+
+fn _sanitizeRelativePath(reqPath: string, entryRel: string) -> Result<string, string> {
+    let stripped = _stripQueryAndFragment(reqPath)
+    let decoded = url.urlDecode(stripped).replace("\\", "/")
+
+    if decoded.contains("\0") {
+        return error("Invalid path")
+    }
+
+    if decoded.isEmpty || decoded == "/" {
+        return ok(entryRel)
+    }
+
+    let segments = decoded.split("/")
+    var cleanSegs: List<string> = []
+
+    for seg in segments {
+        if seg == ".." {
+            return error("Invalid path")
+        }
+
+        if !seg.isEmpty && seg != "." {
+            cleanSegs.push(seg)
+        }
+    }
+
+    if cleanSegs.len == 0 {
+        return ok(entryRel)
+    }
+
+    let joined = cleanSegs.join("/")
+    return ok("/${joined}")
+}
+
+/// Reads a static asset from `rootDir` as binary `Bytes`, rejecting `..` path traversal segments.
+export fn readAssetFromDir(rootDir: string, reqPath: string, spaFallback: bool = false, spaEntry: string = "index.html") -> Result<HuskAsset, string> {
+    let entryRel = if spaEntry.startsWith("/") {
+        spaEntry
+    } else {
+        "/${spaEntry}"
+    }
+
+    let rel = _sanitizeRelativePath(reqPath, entryRel)?
+
+    let base = if rootDir.endsWith("/") {
+        rootDir.slice(0, rootDir.len - 1)
+    } else {
+        rootDir
+    }
+
+    var fullPath = "${base}${rel}"
+
+    if spaFallback && !File.exists(fullPath) && mimeTypeForPath(rel) == "application/octet-stream" {
+        fullPath = "${base}${entryRel}"
+    }
+
+    let bytes = File.readBytes(fullPath)?
+    return ok(HuskAsset.fromBytes(bytes, mimeTypeForPath(fullPath)))
+}
