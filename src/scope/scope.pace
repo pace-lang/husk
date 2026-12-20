@@ -1,0 +1,7 @@
+/// Security scope helpers for URL and IPC origin boundaries.
+
+/// Returns `true` if `uri` uses an allowed external scheme (`http://` or `https://`).
+export fn isAllowedExternalUrl(uri: string) -> bool {
+    let lower = uri.toLower()
+    return lower.startsWith("http://") || lower.startsWith("https://")
+}

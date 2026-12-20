@@ -1,0 +1,97 @@
+/// Linux desktop entry and app-ID helpers for Wayland/GTK icon integration.
+
+import std.env as env
+import std.io { Directory, File }
+
+export fn slugifyAppId(title: string) -> string {
+    let lower = title.trim().toLower()
+    var out = ""
+    var prevDash = true
+    var i = 0
+
+    while i < lower.byteLen {
+        let b = lower.byteAt(i)
+        let isAlnum = b >= 97 && b <= 122 || b >= 48 && b <= 57
+
+        if isAlnum {
+            out = "${out}${lower.sliceBytes(i, i + 1)}"
+            prevDash = false
+        } else {
+            if !prevDash {
+                out = "${out}-"
+                prevDash = true
+            }
+        }
+
+        i = i + 1
+    }
+
+    while out.endsWith("-") {
+        out = out.sliceBytes(0, out.byteLen - 1)
+    }
+
+    if out.isEmpty {
+        return "husk-app"
+    }
+
+    return out
+}
+
+export fn resolveAbsIconPath(iconPath: string) -> string {
+    if iconPath.isEmpty {
+        return ""
+    }
+
+    if iconPath.startsWith("/") {
+        return iconPath
+    }
+
+    let cwdOpt = env.get("PWD")
+
+    if cwdOpt == null || cwdOpt!.isEmpty {
+        return iconPath
+    }
+
+    let cwd = cwdOpt!
+
+    if cwd.endsWith("/") {
+        return "${cwd}${iconPath}"
+    }
+
+    return "${cwd}/${iconPath}"
+}
+
+export fn registerWaylandDesktopIcon(appId: string, title: string, iconPath: string) -> Unit {
+    let absIcon = resolveAbsIconPath(iconPath)
+
+    if absIcon.isEmpty || !File.exists(absIcon) {
+        return
+    }
+
+    let homeOpt = env.get("HOME")
+
+    if homeOpt == null || homeOpt!.isEmpty {
+        return
+    }
+
+    let appsDir = "${homeOpt!}/.local/share/applications"
+
+    if !Directory.exists(appsDir) {
+        let _ = Directory.makeAll(appsDir)
+    }
+
+    let safeTitle = title.replace("\r", " ").replace("\n", " ")
+    let safeIcon = absIcon.replace("\r", "").replace("\n", "")
+    let desktopPath = "${appsDir}/${appId}.desktop"
+    let content = "[Desktop Entry]\nType=Application\nName=${safeTitle}\nIcon=${safeIcon}\nStartupWMClass=${appId}\nNoDisplay=true\nTerminal=false\n"
+
+    if File.exists(desktopPath) {
+        let existing = File.readText(desktopPath) catch => ""
+
+        if existing == content {
+            return
+        }
+    }
+
+    let _ = File.writeText(desktopPath, content)
+}

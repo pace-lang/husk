@@ -1,0 +1,83 @@
+/// Linux GTK3 native file chooser helpers.
+
+import husk.platform.linux.ffi {
+    g_free_cstr,
+    g_object_unref,
+    gtk_file_chooser_add_filter,
+    gtk_file_chooser_get_filename,
+    gtk_file_chooser_native_new,
+    gtk_file_chooser_set_current_name,
+    gtk_file_chooser_set_do_overwrite_confirmation,
+    gtk_file_filter_add_pattern,
+    gtk_file_filter_new,
+    gtk_file_filter_set_name,
+    gtk_native_dialog_destroy,
+    gtk_native_dialog_run,
+}
+import husk.window.types { HuskFileFilter }
+
+export fn applyFilters(dialog: Ptr, filters: List<HuskFileFilter>) -> Unit {
+    for f in filters {
+        unsafe {
+            let gf = gtk_file_filter_new()
+
+            if !gf.isNull() {
+                gtk_file_filter_set_name(gf, f.name.asCStr())
+
+                for pat in f.patterns {
+                    gtk_file_filter_add_pattern(gf, pat.asCStr())
+                }
+
+                gtk_file_chooser_add_filter(dialog, gf)
+            }
+        }
+    }
+}
+
+export fn runFileChooser(window: Ptr, title: string, action: int, defaultName: string, filters: List<HuskFileFilter>) -> string? {
+    let dialog = unsafe {
+        gtk_file_chooser_native_new(title.asCStr(), window, action.toI32(), Ptr.zero(), Ptr.zero())
+    }
+
+    if dialog.isNull() {
+        return null
+    }
+
+    applyFilters(dialog, filters)
+
+    if action == 1 {
+        unsafe {
+            gtk_file_chooser_set_do_overwrite_confirmation(dialog, 1.toI32())
+
+            if !defaultName.isEmpty {
+                gtk_file_chooser_set_current_name(dialog, defaultName.asCStr())
+            }
+        }
+    }
+
+    let resp = unsafe {
+        gtk_native_dialog_run(dialog)
+    }.toInt()
+
+    var outPath: string? = null
+
+    if resp == -3 {
+        let cPath = unsafe {
+            gtk_file_chooser_get_filename(dialog)
+        }
+
+        if !cPath.isNull() {
+            unsafe {
+                outPath = cPath.toString()
+                g_free_cstr(cPath)
+            }
+        }
+    }
+
+    unsafe {
+        gtk_native_dialog_destroy(dialog)
+        g_object_unref(dialog)
+    }
+
+    return outPath
+}

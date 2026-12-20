@@ -1,6 +1,7 @@
 /// Two-way JS <-> Pace IPC, event emission, and script injection extensions on `Husk`.
 
-import husk.husk { Husk, HuskReply }
+import husk.app { Husk }
+import husk.ipc.reply { HuskReply }
 import std.json as json
 import std.json { JsonValue }
 
@@ -113,18 +114,6 @@ export extension HuskIpcExt on Husk {
         }
 
         return self
-    }
-
-    /// Pushes an event with a JSON payload to JS listeners registered via `window.husk.on(event, fn)`.
-    fn emit(event: string, payloadJson: string) -> Result<Unit, string> {
-        let evLit = json.encode(event)
-        let payloadLit = json.encode(payloadJson)
-        return self.eval("window.husk && window.husk._emitRaw(${evLit}, ${payloadLit});")
-    }
-
-    /// Pushes an event with a `JsonValue` payload to JS listeners.
-    fn emitJson(event: string, payload: JsonValue) -> Result<Unit, string> {
-        return self.emit(event, json.encode(payload))
     }
 
     /// Evaluates JavaScript code inside the WebView.

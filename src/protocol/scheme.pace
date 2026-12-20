@@ -1,7 +1,7 @@
 /// Custom URI scheme registration and static directory serving for `Husk`.
 
-import husk.assets { HuskAsset, HuskSchemeRequest, readAssetFromDir }
-import husk.husk { Husk }
+import husk.app { Husk }
+import husk.protocol.asset { HuskAsset, HuskSchemeRequest, readAssetFromDir }
 
 /// Custom URI scheme and static directory serving extensions on `Husk`.
 export extension HuskSchemeExt on Husk {

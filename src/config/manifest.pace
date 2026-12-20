@@ -1,10 +1,10 @@
 /// Loads `[tool.husk]` and `[tool.husk.build]` configuration from `pace.toml`.
 
-import husk.assets { HuskAsset, readAssetFromDir }
-import husk.config { HuskConfig }
-import husk.husk { Husk }
-import husk.scheme
-import husk.window
+import husk.app { Husk }
+import husk.config.config { HuskConfig }
+import husk.protocol.asset { HuskAsset, readAssetFromDir }
+import husk.protocol.scheme
+import husk.window.window
 import std.toml as toml
 import std.toml { TomlValue }
 

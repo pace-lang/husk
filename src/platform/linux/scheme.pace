@@ -1,0 +1,65 @@
+/// WebKitGTK custom URI scheme request/response helpers.
+
+import husk.platform.linux.ffi {
+    g_bytes_new,
+    g_bytes_unref,
+    g_error_free,
+    g_error_new_literal,
+    g_memory_input_stream_new_from_bytes,
+    g_object_unref,
+    g_quark_from_string,
+    webkit_uri_scheme_request_finish,
+    webkit_uri_scheme_request_finish_error,
+}
+import husk.protocol.asset { HuskAsset }
+
+export fn finishSchemeError(request: Ptr, message: string) -> Unit {
+    unsafe {
+        let domain = g_quark_from_string("husk-uri-scheme".asCStr())
+        let gerr = g_error_new_literal(domain, 404.toI32(), message.asCStr())
+        webkit_uri_scheme_request_finish_error(request, gerr)
+        g_error_free(gerr)
+    }
+}
+
+export fn extractQuery(uri: string) -> string {
+    var s = uri
+    let hashIdx = s.indexOf("#")
+
+    if hashIdx >= 0 {
+        s = s.slice(0, hashIdx)
+    }
+
+    let qIdx = s.indexOf("?")
+
+    if qIdx < 0 {
+        return ""
+    }
+
+    return s.slice(qIdx + 1, s.len)
+}
+
+export fn finishSchemeResult(request: Ptr, res: Result<HuskAsset, string>) -> Unit {
+    match res {
+        ok(asset) => {
+            unsafe {
+                if asset.data != null {
+                    let b = asset.data!
+                    let gbytes = g_bytes_new(b.asPtr(), b.len.toU64())
+                    let stream = g_memory_input_stream_new_from_bytes(gbytes)
+                    g_bytes_unref(gbytes)
+                    webkit_uri_scheme_request_finish(request, stream, b.len.toI64(), asset.mimeType.asCStr())
+                    g_object_unref(stream)
+                } else {
+                    let len = asset.content.byteLen
+                    let gbytes = g_bytes_new(asset.content.asCStr().asPtr(), len.toU64())
+                    let stream = g_memory_input_stream_new_from_bytes(gbytes)
+                    g_bytes_unref(gbytes)
+                    webkit_uri_scheme_request_finish(request, stream, len.toI64(), asset.mimeType.asCStr())
+                    g_object_unref(stream)
+                }
+            }
+        }
+        error(errMsg) => finishSchemeError(request, errMsg)
+    }
+}

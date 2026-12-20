@@ -1,7 +1,7 @@
 /// Platform-neutral backend abstraction (`HuskBackend`) for `Husk`.
 
-import husk.assets { HuskAsset, HuskSchemeRequest }
-import husk.types { HuskFileFilter, HuskPosition, HuskSize }
+import husk.protocol.asset { HuskAsset, HuskSchemeRequest }
+import husk.window.types { HuskFileFilter, HuskPosition, HuskSize }
 
 /// Platform-independent callbacks invoked by a `HuskBackend` into `Husk`.
 export class HuskBackendCallbacks {

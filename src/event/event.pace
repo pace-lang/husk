@@ -1,0 +1,25 @@
+/// Event emission extensions (`Pace -> JS`) on `Husk`.
+
+import husk.app { Husk }
+import std.json as json
+import std.json { JsonValue }
+
+/// Event push extensions on `Husk`.
+export extension HuskEventExt on Husk {
+
+    /// Pushes an event with a JSON payload to JS listeners registered via `window.husk.on(event, fn)`.
+    fn emit(event: string, payloadJson: string) -> Result<Unit, string> {
+        if self.isClosed() {
+            return error("Husk window is closed")
+        }
+
+        let evLit = json.encode(event)
+        let payloadLit = json.encode(payloadJson)
+        return self._backend.eval("window.husk && window.husk._emitRaw(${evLit}, ${payloadLit});")
+    }
+
+    /// Pushes an event with a `JsonValue` payload to JS listeners.
+    fn emitJson(event: string, payload: JsonValue) -> Result<Unit, string> {
+        return self.emit(event, json.encode(payload))
+    }
+}

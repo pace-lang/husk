@@ -1,9 +1,11 @@
 /// Core desktop WebView window (`Husk`) lifecycle and platform-neutral IPC/event runtime.
 
-import husk.assets { HuskAsset, HuskSchemeRequest }
-import husk.backend { HuskBackend, HuskBackendCallbacks }
-import husk.backend_linux { createLinuxBackend }
-import husk.config { HuskConfig }
+import husk.config.config { HuskConfig }
+import husk.ipc.reply { HuskReply, setHuskEvalHook }
+import husk.platform.backend { HuskBackend, HuskBackendCallbacks }
+import husk.platform.factory { createBackend }
+import husk.protocol.asset { HuskAsset, HuskSchemeRequest }
+import husk.scope.scope { isAllowedExternalUrl }
 import std.json as json
 import std.json { JsonValue }
 
@@ -19,7 +21,7 @@ class _HuskRegistry {
 
 let _registry: _HuskRegistry = _HuskRegistry()
 
-export fn enqueueHuskEval(huskId: int, js: string) -> Unit {
+fn _dispatchHuskEval(huskId: int, js: string) -> Unit {
     let pOpt = _registry.husks.get(huskId)
 
     if pOpt != null {
@@ -30,41 +32,6 @@ export fn enqueueHuskEval(huskId: int, js: string) -> Unit {
                 let _ = p._backend.eval(js)
             })
         }
-    }
-}
-
-/// Sendable handle for resolving or rejecting an asynchronous IPC request from any thread or actor.
-export struct HuskReply {
-    var _huskId: int
-    var _reqId: string
-
-    /// Resolves the JS `Promise` with a raw JSON-encoded value string.
-    fn resolve(valJson: string) -> Unit {
-        let valLit = json.encode(valJson)
-        enqueueHuskEval(self._huskId, "window.__huskResolve(${self._reqId}, ${valLit});")
-    }
-
-    /// Resolves the JS `Promise` with a plain string (automatically JSON-encoded).
-    fn resolveString(value: string) -> Unit {
-        self.resolve(json.encode(value))
-    }
-
-    /// Resolves the JS `Promise` with a `JsonValue`.
-    fn resolveJson(value: JsonValue) -> Unit {
-        self.resolve(json.encode(value))
-    }
-
-    /// Rejects the JS `Promise` with an error message.
-    fn reject(errMsg: string) -> Unit {
-        let errLit = json.encode(errMsg)
-        enqueueHuskEval(self._huskId, "window.__huskReject(${self._reqId}, ${errLit});")
-    }
-
-    /// Pushes an event with a JSON payload to JS listeners from any thread or actor.
-    fn emit(event: string, payloadJson: string) -> Unit {
-        let evLit = json.encode(event)
-        let payloadLit = json.encode(payloadJson)
-        enqueueHuskEval(self._huskId, "window.husk && window.husk._emitRaw(${evLit}, ${payloadLit});")
     }
 }
 
@@ -183,6 +150,9 @@ export class Husk {
 
     /// Creates a new `Husk` desktop window using `config` and the default OS backend.
     static fn create(config: HuskConfig = HuskConfig()) -> Result<Husk, string> {
+        setHuskEvalHook((id: int, js: string) -> Unit => {
+            _dispatchHuskEval(id, js)
+        })
         let huskId = _registry.nextId
         _registry.nextId = huskId + 1
         let openExternal = config.openExternalLinks
@@ -212,7 +182,7 @@ export class Husk {
                     if p._onNewWindowCb != null {
                         let cb = p._onNewWindowCb!
                         cb(uri)
-                    } else if openExternal && (uri.startsWith("http://") || uri.startsWith("https://")) {
+                    } else if openExternal && isAllowedExternalUrl(uri) {
                         let _ = p._backend.openExternal(uri)
                     }
                 }
@@ -270,7 +240,7 @@ export class Husk {
             },
         )
 
-        let backend = createLinuxBackend(config, callbacks)?
+        let backend = createBackend(config, callbacks)?
         let p = Husk(huskId, backend)
         _registry.husks[huskId] = p
         return ok(p)

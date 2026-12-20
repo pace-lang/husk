@@ -1,0 +1,61 @@
+/// Sendable handle for resolving, rejecting, or emitting events on an async IPC request.
+
+import std.json as json
+import std.json { JsonValue }
+
+class _EvalHookState {
+    var hook: (int, string) -> Unit
+
+    fn init() {
+        self.hook = (_huskId: int, _js: string) -> Unit => {
+        }
+    }
+}
+
+let _evalState: _EvalHookState = _EvalHookState()
+
+/// Registers the runtime eval dispatcher invoked by `HuskReply` and `enqueueHuskEval`.
+export fn setHuskEvalHook(hook: (int, string) -> Unit) -> Unit {
+    _evalState.hook = hook
+}
+
+/// Schedules `js` to run on the target `Husk` window's main thread.
+export fn enqueueHuskEval(huskId: int, js: string) -> Unit {
+    let hook = _evalState.hook
+    hook(huskId, js)
+}
+
+/// Sendable handle for resolving or rejecting an asynchronous IPC request from any thread or actor.
+export struct HuskReply {
+    var _huskId: int
+    var _reqId: string
+
+    /// Resolves the JS `Promise` with a raw JSON-encoded value string.
+    fn resolve(valJson: string) -> Unit {
+        let valLit = json.encode(valJson)
+        enqueueHuskEval(self._huskId, "window.__huskResolve(${self._reqId}, ${valLit});")
+    }
+
+    /// Resolves the JS `Promise` with a plain string (automatically JSON-encoded).
+    fn resolveString(value: string) -> Unit {
+        self.resolve(json.encode(value))
+    }
+
+    /// Resolves the JS `Promise` with a `JsonValue`.
+    fn resolveJson(value: JsonValue) -> Unit {
+        self.resolve(json.encode(value))
+    }
+
+    /// Rejects the JS `Promise` with an error message.
+    fn reject(errMsg: string) -> Unit {
+        let errLit = json.encode(errMsg)
+        enqueueHuskEval(self._huskId, "window.__huskReject(${self._reqId}, ${errLit});")
+    }
+
+    /// Pushes an event with a JSON payload to JS listeners from any thread or actor.
+    fn emit(event: string, payloadJson: string) -> Unit {
+        let evLit = json.encode(event)
+        let payloadLit = json.encode(payloadJson)
+        enqueueHuskEval(self._huskId, "window.husk && window.husk._emitRaw(${evLit}, ${payloadLit});")
+    }
+}

@@ -1,9 +1,8 @@
 /// Linux GTK3 + WebKitGTK implementation of `HuskBackend`.
 
-import husk.assets { HuskAsset, HuskSchemeRequest }
-import husk.backend { HuskBackend, HuskBackendCallbacks }
-import husk.config { HuskConfig }
-import husk.ffi {
+import husk.config.config { HuskConfig }
+import husk.platform.backend { HuskBackend, HuskBackendCallbacks }
+import husk.platform.linux.ffi {
     g_bytes_new,
     g_bytes_unref,
     g_cclosure_new,
@@ -111,102 +110,12 @@ import husk.ffi {
     webkit_web_view_set_background_color,
     webkit_web_view_stop_loading,
 }
-import husk.types { HuskFileFilter, HuskPosition, HuskSize }
-import std.env as env
-import std.io { Directory, File }
-
-fn _slugifyAppId(title: string) -> string {
-    let lower = title.trim().toLower()
-    var out = ""
-    var prevDash = true
-    var i = 0
-
-    while i < lower.byteLen {
-        let b = lower.byteAt(i)
-        let isAlnum = b >= 97 && b <= 122 || b >= 48 && b <= 57
-
-        if isAlnum {
-            out = "${out}${lower.sliceBytes(i, i + 1)}"
-            prevDash = false
-        } else {
-            if !prevDash {
-                out = "${out}-"
-                prevDash = true
-            }
-        }
-
-        i = i + 1
-    }
-
-    while out.endsWith("-") {
-        out = out.sliceBytes(0, out.byteLen - 1)
-    }
-
-    if out.isEmpty {
-        return "husk-app"
-    }
-
-    return out
-}
-
-fn _resolveAbsIconPath(iconPath: string) -> string {
-    if iconPath.isEmpty {
-        return ""
-    }
-
-    if iconPath.startsWith("/") {
-        return iconPath
-    }
-
-    let cwdOpt = env.get("PWD")
-
-    if cwdOpt == null || cwdOpt!.isEmpty {
-        return iconPath
-    }
-
-    let cwd = cwdOpt!
-
-    if cwd.endsWith("/") {
-        return "${cwd}${iconPath}"
-    }
-
-    return "${cwd}/${iconPath}"
-}
-
-fn _registerWaylandDesktopIcon(appId: string, title: string, iconPath: string) -> Unit {
-    let absIcon = _resolveAbsIconPath(iconPath)
-
-    if absIcon.isEmpty || !File.exists(absIcon) {
-        return
-    }
-
-    let homeOpt = env.get("HOME")
-
-    if homeOpt == null || homeOpt!.isEmpty {
-        return
-    }
-
-    let appsDir = "${homeOpt!}/.local/share/applications"
-
-    if !Directory.exists(appsDir) {
-        let _ = Directory.makeAll(appsDir)
-    }
-
-    let safeTitle = title.replace("\r", " ").replace("\n", " ")
-    let safeIcon = absIcon.replace("\r", "").replace("\n", "")
-    let desktopPath = "${appsDir}/${appId}.desktop"
-    let content = "[Desktop Entry]\nType=Application\nName=${safeTitle}\nIcon=${safeIcon}\nStartupWMClass=${appId}\nNoDisplay=true\nTerminal=false\n"
-
-    if File.exists(desktopPath) {
-        let existing = File.readText(desktopPath) catch => ""
-
-        if existing == content {
-            return
-        }
-    }
-
-    let _ = File.writeText(desktopPath, content)
-}
+import husk.platform.linux.desktop { registerWaylandDesktopIcon, resolveAbsIconPath, slugifyAppId }
+import husk.platform.linux.dialogs { applyFilters, runFileChooser }
+import husk.platform.linux.ipc { IPC_BOOTSTRAP_JS }
+import husk.platform.linux.scheme { extractQuery, finishSchemeError, finishSchemeResult }
+import husk.protocol.asset { HuskAsset, HuskSchemeRequest }
+import husk.window.types { HuskFileFilter, HuskPosition, HuskSize }
 
 class _LinuxRuntimeState {
     var backends: List<LinuxWebKitBackend>
@@ -224,8 +133,6 @@ class _LinuxRuntimeState {
 
 let _lrt: _LinuxRuntimeState = _LinuxRuntimeState()
 var _gtkInitialized: bool = false
-
-let _IPC_BOOTSTRAP_JS = "(function() {\n    if (window.__huskReady) return;\n    window.__huskReady = true;\n    var nextId = 1;\n    var pending = {};\n    var listeners = {};\n    window.__huskResolve = function(id, value) {\n        var entry = pending[id];\n        if (!entry) return;\n        delete pending[id];\n        try { entry.resolve(JSON.parse(value)); } catch (_) { entry.resolve(value); }\n    };\n    window.__huskReject = function(id, err) {\n        var entry = pending[id];\n        if (!entry) return;\n        delete pending[id];\n        entry.reject(new Error(err));\n    };\n    window.__huskEvalReport = function(evalId, ok, val) {\n        var payload = JSON.stringify({ __evalId: evalId, ok: !!ok, value: val === undefined ? null : String(val) });\n        window.webkit.messageHandlers.husk.postMessage(payload);\n    };\n    window.husk = {\n        invoke: function(method, params) {\n            return new Promise(function(resolve, reject) {\n                var id = nextId++;\n                pending[id] = { resolve: resolve, reject: reject };\n                var payload = JSON.stringify({ id: id, method: method, params: params === undefined ? null : params });\n                window.webkit.messageHandlers.husk.postMessage(payload);\n            });\n        },\n        on: function(event, fn) {\n            if (!listeners[event]) listeners[event] = [];\n            listeners[event].push(fn);\n            return function() { window.husk.off(event, fn); };\n        },\n        once: function(event, fn) {\n            var unsub = window.husk.on(event, function(payload) {\n                unsub();\n                fn(payload);\n            });\n            return unsub;\n        },\n        off: function(event, fn) {\n            var list = listeners[event];\n            if (!list) return;\n            listeners[event] = list.filter(function(cb) { return cb !== fn; });\n        },\n        _emit: function(event, payload) {\n            var list = listeners[event];\n            if (!list) return;\n            for (var i = 0; i < list.length; i++) {\n                try { list[i](payload); } catch (_) {}\n            }\n        },\n        _emitRaw: function(event, payloadJson) {\n            var parsed;\n            try { parsed = JSON.parse(payloadJson); } catch (_) { return; }\n            window.husk._emit(event, parsed);\n        }\n    };\n})();\n"
 
 fn _ensureIdleMutex() -> Ptr {
     if _lrt.idleMutex.isNull() {
@@ -302,98 +209,6 @@ fn _applyWebViewBackground(webView: Ptr, color: string) -> bool {
     return parsed != 0
 }
 
-fn _applyFilters(dialog: Ptr, filters: List<HuskFileFilter>) -> Unit {
-    for f in filters {
-        unsafe {
-            let gf = gtk_file_filter_new()
-
-            if !gf.isNull() {
-                gtk_file_filter_set_name(gf, f.name.asCStr())
-
-                for pat in f.patterns {
-                    gtk_file_filter_add_pattern(gf, pat.asCStr())
-                }
-
-                gtk_file_chooser_add_filter(dialog, gf)
-            }
-        }
-    }
-}
-
-fn _runFileChooser(window: Ptr, title: string, action: int, defaultName: string, filters: List<HuskFileFilter>) -> string? {
-    let dialog = unsafe {
-        gtk_file_chooser_native_new(title.asCStr(), window, action.toI32(), Ptr.zero(), Ptr.zero())
-    }
-
-    if dialog.isNull() {
-        return null
-    }
-
-    _applyFilters(dialog, filters)
-
-    if action == 1 {
-        unsafe {
-            gtk_file_chooser_set_do_overwrite_confirmation(dialog, 1.toI32())
-
-            if !defaultName.isEmpty {
-                gtk_file_chooser_set_current_name(dialog, defaultName.asCStr())
-            }
-        }
-    }
-
-    let resp = unsafe {
-        gtk_native_dialog_run(dialog)
-    }.toInt()
-
-    var outPath: string? = null
-
-    if resp == -3 {
-        let cPath = unsafe {
-            gtk_file_chooser_get_filename(dialog)
-        }
-
-        if !cPath.isNull() {
-            unsafe {
-                outPath = cPath.toString()
-                g_free_cstr(cPath)
-            }
-        }
-    }
-
-    unsafe {
-        gtk_native_dialog_destroy(dialog)
-        g_object_unref(dialog)
-    }
-
-    return outPath
-}
-
-fn _finishSchemeError(request: Ptr, message: string) -> Unit {
-    unsafe {
-        let domain = g_quark_from_string("husk-uri-scheme".asCStr())
-        let gerr = g_error_new_literal(domain, 404.toI32(), message.asCStr())
-        webkit_uri_scheme_request_finish_error(request, gerr)
-        g_error_free(gerr)
-    }
-}
-
-fn _extractQuery(uri: string) -> string {
-    var s = uri
-    let hashIdx = s.indexOf("#")
-
-    if hashIdx >= 0 {
-        s = s.slice(0, hashIdx)
-    }
-
-    let qIdx = s.indexOf("?")
-
-    if qIdx < 0 {
-        return ""
-    }
-
-    return s.slice(qIdx + 1, s.len)
-}
-
 fn _onUriSchemeRequest(request: Ptr, _userData: Ptr) -> Unit {
     let scheme = unsafe {
         let cScheme = webkit_uri_scheme_request_get_scheme(request)
@@ -436,35 +251,13 @@ fn _onUriSchemeRequest(request: Ptr, _userData: Ptr) -> Unit {
     }
 
     if bOpt == null {
-        _finishSchemeError(request, "No active Husk window for scheme: ${scheme}")
+        finishSchemeError(request, "No active Husk window for scheme: ${scheme}")
         return
     }
 
-    let reqObj = HuskSchemeRequest(scheme, path, _extractQuery(uri), uri)
+    let reqObj = HuskSchemeRequest(scheme, path, extractQuery(uri), uri)
     let cb = bOpt!._callbacks.onSchemeRequest
-
-    match cb(reqObj) {
-        ok(asset) => {
-            unsafe {
-                if asset.data != null {
-                    let b = asset.data!
-                    let gbytes = g_bytes_new(b.asPtr(), b.len.toU64())
-                    let stream = g_memory_input_stream_new_from_bytes(gbytes)
-                    g_bytes_unref(gbytes)
-                    webkit_uri_scheme_request_finish(request, stream, b.len.toI64(), asset.mimeType.asCStr())
-                    g_object_unref(stream)
-                } else {
-                    let len = asset.content.byteLen
-                    let gbytes = g_bytes_new(asset.content.asCStr().asPtr(), len.toU64())
-                    let stream = g_memory_input_stream_new_from_bytes(gbytes)
-                    g_bytes_unref(gbytes)
-                    webkit_uri_scheme_request_finish(request, stream, len.toI64(), asset.mimeType.asCStr())
-                    g_object_unref(stream)
-                }
-            }
-        }
-        error(errMsg) => _finishSchemeError(request, errMsg)
-    }
+    finishSchemeResult(request, cb(reqObj))
 }
 
 fn _onContextMenu(webView: Ptr, _menu: Ptr, _event: Ptr, _hit: Ptr, _userData: Ptr) -> c_int {
@@ -1081,7 +874,7 @@ export class LinuxWebKitBackend with HuskBackend {
             return null
         }
 
-        return _runFileChooser(self._window, title, 0, "", filters)
+        return runFileChooser(self._window, title, 0, "", filters)
     }
 
     fn openFilesDialog(title: string, filters: List<HuskFileFilter>) -> List<string> {
@@ -1101,7 +894,7 @@ export class LinuxWebKitBackend with HuskBackend {
             gtk_file_chooser_set_select_multiple(dialog, 1.toI32())
         }
 
-        _applyFilters(dialog, filters)
+        applyFilters(dialog, filters)
 
         let resp = unsafe {
             gtk_native_dialog_run(dialog)
@@ -1153,7 +946,7 @@ export class LinuxWebKitBackend with HuskBackend {
             return null
         }
 
-        return _runFileChooser(self._window, title, 2, "", [])
+        return runFileChooser(self._window, title, 2, "", [])
     }
 
     fn saveFileDialog(title: string, defaultName: string, filters: List<HuskFileFilter>) -> string? {
@@ -1161,7 +954,7 @@ export class LinuxWebKitBackend with HuskBackend {
             return null
         }
 
-        return _runFileChooser(self._window, title, 1, defaultName, filters)
+        return runFileChooser(self._window, title, 1, defaultName, filters)
     }
 
     fn alertDialog(title: string, message: string, kind: string) -> Unit {
@@ -1258,8 +1051,8 @@ export class LinuxWebKitBackend with HuskBackend {
 
 /// Creates a GTK3 + WebKitGTK `LinuxWebKitBackend` instance.
 export fn createLinuxBackend(config: HuskConfig, callbacks: HuskBackendCallbacks) -> Result<dyn HuskBackend, string> {
-    let appId = _slugifyAppId(config.title)
-    let absIcon = _resolveAbsIconPath(config.icon)
+    let appId = slugifyAppId(config.title)
+    let absIcon = resolveAbsIconPath(config.icon)
 
     if !_gtkInitialized {
         unsafe {
@@ -1279,7 +1072,7 @@ export fn createLinuxBackend(config: HuskConfig, callbacks: HuskBackendCallbacks
     }
 
     if !absIcon.isEmpty {
-        _registerWaylandDesktopIcon(appId, config.title, absIcon)
+        registerWaylandDesktopIcon(appId, config.title, absIcon)
     }
 
     let win = unsafe {
@@ -1364,7 +1157,7 @@ export fn createLinuxBackend(config: HuskConfig, callbacks: HuskBackendCallbacks
 
         if !ucm.isNull() {
             let _ = webkit_user_content_manager_register_script_message_handler(ucm, "husk".asCStr())
-            let bootScript = webkit_user_script_new(_IPC_BOOTSTRAP_JS.asCStr(), 1.toI32(), 0.toI32(), Ptr.zero(), Ptr.zero())
+            let bootScript = webkit_user_script_new(IPC_BOOTSTRAP_JS.asCStr(), 1.toI32(), 0.toI32(), Ptr.zero(), Ptr.zero())
             webkit_user_content_manager_add_script(ucm, bootScript)
             webkit_user_script_unref(bootScript)
 

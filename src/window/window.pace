@@ -1,7 +1,7 @@
 /// Window geometry, state, and WebView navigation extensions on `Husk`.
 
-import husk.husk { Husk }
-import husk.types { HuskPosition, HuskSize }
+import husk.app { Husk }
+import husk.window.types { HuskPosition, HuskSize }
 
 /// Window control and WebView navigation extensions on `Husk`.
 export extension HuskWindowExt on Husk {

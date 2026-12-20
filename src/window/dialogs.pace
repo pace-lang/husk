@@ -1,7 +1,7 @@
 /// Native file/message dialogs and clipboard extensions on `Husk`.
 
-import husk.husk { Husk }
-import husk.types { HuskFileFilter }
+import husk.app { Husk }
+import husk.window.types { HuskFileFilter }
 
 /// Native file picker, message dialog, and clipboard extensions on `Husk`.
 export extension HuskDialogExt on Husk {
