@@ -62,4 +62,8 @@ fn main() {
     let schemeReq = HuskSchemeRequest("app", "/search", "q=husk&page=2", "app://localhost/search?q=husk&page=2")
     let qp = schemeReq.queryParams()
     assert(qp.get("q") == "husk" && qp.get("page") == "2", "HuskSchemeRequest.queryParams should parse query")
+
+    // Bundle asset dir resolution fallback
+    let resolvedFallback = resolveBundleAssetDir("custom/dist")
+    assert(resolvedFallback == "custom/dist", "resolveBundleAssetDir should fall back to frontendDist when no bundle dir exists")
 }

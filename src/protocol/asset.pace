@@ -1,6 +1,8 @@
 /// In-memory asset representation and MIME type helpers for custom URI schemes.
 
+import std.env as env
 import std.io { Directory, File }
+import std.process as process
 import std.url as url
 
 /// An in-memory asset (text or binary `Bytes`) returned by a custom URI scheme handler.
@@ -238,4 +240,81 @@ export fn readAssetFromDir(rootDir: string, reqPath: string, spaFallback: bool =
 
     let bytes = File.readBytes(fullPath)?
     return ok(HuskAsset.fromBytes(bytes, mimeTypeForPath(fullPath)))
+}
+
+fn _dirNameOf(path: string) -> string {
+    var s = path.replace("\\", "/")
+
+    while s.endsWith("/") && s.len > 1 {
+        s = s.slice(0, s.len - 1)
+    }
+
+    let idx = s.lastIndexOf("/")
+
+    if idx < 0 {
+        return ""
+    }
+
+    if idx == 0 {
+        return "/"
+    }
+
+    return s.slice(0, idx)
+}
+
+fn _exeDir() -> string {
+    let argv = process.args()
+
+    if argv.len == 0 {
+        return ""
+    }
+
+    let exe = argv[0]
+
+    if exe.contains("/") || exe.contains("\\") {
+        return _dirNameOf(exe)
+    }
+
+    let resolved = process.which(exe)
+
+    if resolved != null {
+        return _dirNameOf(resolved!)
+    }
+
+    return ""
+}
+
+/// Resolves the frontend asset directory for both local dev and bundled installs.
+///
+/// Lookup order:
+/// 1. `HUSK_DIST_DIR` environment override (if set and exists)
+/// 2. `<exe_dir>/../share/<appName>/dist` (standard Linux `.deb` install layout)
+/// 3. `<exe_dir>/dist` (portable `.tar.gz` / `AppImage` layout)
+/// 4. `frontendDist` as configured (local development fallback)
+export fn resolveBundleAssetDir(frontendDist: string, appName: string = "") -> string {
+    let overrideDir = env.get("HUSK_DIST_DIR")
+
+    if overrideDir != null && !overrideDir!.isEmpty && Directory.exists(overrideDir!) {
+        return overrideDir!
+    }
+
+    let exeDir = _exeDir()
+
+    if !exeDir.isEmpty {
+        if !appName.isEmpty {
+            let shareDist = "${exeDir}/../share/${appName}/dist"
+
+            if Directory.exists(shareDist) {
+                return shareDist
+            }
+        }
+
+        let siblingDist = "${exeDir}/dist"
+
+        if Directory.exists(siblingDist) {
+            return siblingDist
+        }
+    }
+
+    return frontendDist
 }

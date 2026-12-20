@@ -1,8 +1,8 @@
-/// Loads `[tool.husk]` and `[tool.husk.build]` configuration from `pace.toml`.
+/// Loads `[tool.husk]`, `[tool.husk.build]`, and `[tool.husk.bundle]` configuration from `pace.toml`.
 
 import husk.app { Husk }
 import husk.config.config { HuskConfig }
-import husk.protocol.asset { HuskAsset, readAssetFromDir }
+import husk.protocol.asset { HuskAsset, readAssetFromDir, resolveBundleAssetDir }
 import husk.protocol.scheme
 import husk.window.window
 import std.toml as toml
@@ -27,14 +27,45 @@ export class HuskBuildConfig {
     }
 }
 
-/// Combined window + frontend configuration loaded from `pace.toml`.
+/// Packaging & bundling configuration from `[tool.husk.bundle]`.
+export class HuskBundleConfig {
+    var active: bool
+    var identifier: string
+    var targets: List<string>
+    var icon: string
+    var categories: List<string>
+    var shortDescription: string
+    var maintainer: string
+
+    fn init(
+        active: bool = true,
+        identifier: string = "",
+        targets: List<string> = ["tar"],
+        icon: string = "",
+        categories: List<string> = ["Utility"],
+        shortDescription: string = "",
+        maintainer: string = "",
+    ) {
+        self.active = active
+        self.identifier = identifier
+        self.targets = targets
+        self.icon = icon
+        self.categories = categories
+        self.shortDescription = shortDescription
+        self.maintainer = maintainer
+    }
+}
+
+/// Combined window + frontend + bundle configuration loaded from `pace.toml`.
 export class HuskManifest {
     var window: HuskConfig
     var build: HuskBuildConfig
+    var bundle: HuskBundleConfig
 
-    fn init(window: HuskConfig = HuskConfig(), build: HuskBuildConfig = HuskBuildConfig()) {
+    fn init(window: HuskConfig = HuskConfig(), build: HuskBuildConfig = HuskBuildConfig(), bundle: HuskBundleConfig = HuskBundleConfig()) {
         self.window = window
         self.build = build
+        self.bundle = bundle
     }
 
     /// Loads `[tool.husk]` (or top-level `[husk]`) from a `pace.toml` file.
@@ -100,6 +131,34 @@ fn _boolOr(tbl: Map<string, TomlValue>, key: string, fallback: bool) -> Result<b
     }
 
     return ok(fallback)
+}
+
+fn _strListOr(tbl: Map<string, TomlValue>, key: string, fallback: List<string>) -> Result<List<string>, string> {
+    let v = _tblGet(tbl, key)
+
+    if v == null {
+        return ok(fallback)
+    }
+
+    let arr = v!.asArray()
+
+    if arr == null {
+        return error("Expected array of strings for '${key}' in husk manifest")
+    }
+
+    var out: List<string> = []
+
+    for item in arr! {
+        let s = item.asString()
+
+        if s == null {
+            return error("Expected string element in '${key}' in husk manifest")
+        }
+
+        out.push(s!)
+    }
+
+    return ok(out)
 }
 
 fn _resolveHuskSection(root: Map<string, TomlValue>) -> Map<string, TomlValue>? {
@@ -183,7 +242,28 @@ fn _manifestFromToml(doc: TomlValue) -> Result<HuskManifest, string> {
         buildCfg = HuskBuildConfig(devUrl, frontendDist, spaEntry, scheme, beforeDevCommand, beforeBuildCommand)
     }
 
-    return ok(HuskManifest(cfg, buildCfg))
+    var bundleCfg = HuskBundleConfig()
+    let bundleVal = tbl.get("bundle")
+
+    if bundleVal != null {
+        let bundleTblOpt = bundleVal!.asTable()
+
+        if bundleTblOpt == null {
+            return error("Expected table for 'bundle' in husk manifest")
+        }
+
+        let bnt = bundleTblOpt!
+        let active = _boolOr(bnt, "active", true)?
+        let identifier = _strOr(bnt, "identifier", "")?
+        let targets = _strListOr(bnt, "targets", ["tar"])?
+        let bundleIcon = _strOr(bnt, "icon", icon)?
+        let categories = _strListOr(bnt, "categories", ["Utility"])?
+        let shortDescription = _strOr(bnt, "shortDescription", "")?
+        let maintainer = _strOr(bnt, "maintainer", "")?
+        bundleCfg = HuskBundleConfig(active, identifier, targets, bundleIcon, categories, shortDescription, maintainer)
+    }
+
+    return ok(HuskManifest(cfg, buildCfg, bundleCfg))
 }
 
 /// Manifest-driven frontend serving extensions on `Husk`.
@@ -197,7 +277,7 @@ export extension HuskManifestExt on Husk {
             return self.navigate(b.devUrl)
         }
 
-        let distDir = b.frontendDist
+        let distDir = resolveBundleAssetDir(b.frontendDist)
         let entry = b.spaEntry
         let scheme = b.scheme
 

@@ -108,4 +108,29 @@ fn main() {
         ok(_) => assert(false, "invalid manifest build section should return error")
         error(e) => assert(e.contains("build"), "manifest build error should mention build")
     }
+
+    // Bundle configuration parsing ([tool.husk.bundle])
+    let bundleToml = "[tool.husk]\ntitle = \"Bundled\"\nicon = \"assets/husk.svg\"\n\n[tool.husk.bundle]\nactive = true\nidentifier = \"org.pace.bundled\"\ntargets = [\"deb\", \"tar\"]\ncategories = [\"Development\", \"Utility\"]\nshortDescription = \"Demo bundled app\"\nmaintainer = \"Pace Team <team@pace-lang.org>\"\n"
+    match HuskManifest.parse(bundleToml) {
+        ok(m) => {
+            assert(m.bundle.active, "bundle active should parse")
+            assert(m.bundle.identifier == "org.pace.bundled", "bundle identifier should parse")
+            assert(m.bundle.targets.len == 2 && m.bundle.targets[0] == "deb", "bundle targets should parse")
+            assert(m.bundle.icon == "assets/husk.svg", "bundle icon should default to window icon")
+            assert(m.bundle.categories.len == 2 && m.bundle.categories[0] == "Development", "bundle categories should parse")
+            assert(m.bundle.shortDescription == "Demo bundled app", "bundle shortDescription should parse")
+            assert(m.bundle.maintainer == "Pace Team <team@pace-lang.org>", "bundle maintainer should parse")
+        }
+        error(e) => assert(false, "HuskManifest.parse with bundle section should succeed: ${e}")
+    }
+
+    match HuskManifest.parse("[tool.husk.bundle]\ntargets = \"deb\"\n") {
+        ok(_) => assert(false, "invalid bundle targets type should return error")
+        error(e) => assert(e.contains("targets"), "bundle targets error should mention targets")
+    }
+
+    match HuskManifest.parse("[tool.husk]\nbundle = true\n") {
+        ok(_) => assert(false, "invalid bundle section type should return error")
+        error(e) => assert(e.contains("bundle"), "bundle section error should mention bundle")
+    }
 }
