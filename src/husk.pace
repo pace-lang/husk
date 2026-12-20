@@ -223,18 +223,24 @@ export class Husk {
                 if pOpt != null {
                     let p = pOpt!
 
-                    if p._onCloseCb != null {
-                        let cb = p._onCloseCb!
-                        cb()
+                    if p._closed {
+                        return
                     }
 
+                    let cb = p._onCloseCb
                     p._closed = true
+                    p._onCloseCb = null
                     p._handlers = {}
                     p._asyncHandlers = {}
                     p._evalCallbacks = {}
                     p._schemeHandlers = {}
                     p._schemeRequestHandlers = {}
                     let _ = _registry.husks.remove(huskId)
+
+                    if cb != null {
+                        let onCloseFn = cb!
+                        onCloseFn()
+                    }
                 }
             },
             (req: HuskSchemeRequest) -> Result<HuskAsset, string> => {
