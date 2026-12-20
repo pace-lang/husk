@@ -1,0 +1,65 @@
+import husk
+
+fn main() {
+    // Asset & MIME helpers
+    let asset = HuskAsset("<h1>hi</h1>")
+    assert(asset.content == "<h1>hi</h1>", "HuskAsset should store content")
+    assert(asset.mimeType == "text/html", "HuskAsset default mimeType should be text/html")
+    assert(mimeTypeForPath("/app/index.html") == "text/html", "html mime type")
+    assert(mimeTypeForPath("/app/style.css") == "text/css", "css mime type")
+    assert(mimeTypeForPath("/app/main.js") == "application/javascript", "js mime type")
+    assert(mimeTypeForPath("/app/data.json") == "application/json", "json mime type")
+    assert(mimeTypeForPath("/app/logo.svg") == "image/svg+xml", "svg mime type")
+    assert(mimeTypeForPath("/app/HERO.PNG?v=2#top") == "image/png", "case-insensitive + query-stripped mime type")
+    assert(mimeTypeForPath("/app/photo.avif") == "image/avif", "avif mime type")
+    assert(mimeTypeForPath("/app/video.mp4") == "video/mp4", "mp4 mime type")
+    assert(mimeTypeForPath("/app/doc.pdf") == "application/pdf", "pdf mime type")
+    assert(mimeTypeForPath("/app/feed.xml") == "application/xml", "xml mime type")
+    assert(mimeTypeForPath("/app/data.csv") == "text/csv", "csv mime type")
+    assert(mimeTypeForPath("/app/bin.dat") == "application/octet-stream", "fallback mime type")
+
+    // Path traversal & SPA fallback tests in readAssetFromDir
+    match readAssetFromDir("example/assets", "/../pace.toml") {
+        ok(_) => assert(false, "dot-dot segment should be rejected")
+        error(e) => assert(e == "Invalid path", "traversal should return Invalid path")
+    }
+
+    match readAssetFromDir("example/assets", "/%2e%2e/pace.toml") {
+        ok(_) => assert(false, "encoded dot-dot segment should be rejected")
+        error(e) => assert(e == "Invalid path", "encoded traversal should return Invalid path")
+    }
+
+    match readAssetFromDir("example/assets", "/paceman.svg?v=123#hash") {
+        ok(a) => assert(a.mimeType == "image/svg+xml", "query/fragment stripped asset should load")
+        error(e) => assert(false, "valid asset with query should load: ${e}")
+    }
+
+    match readAssetFromDir("example/assets", "/users/john.doe", true, "paceman.svg") {
+        ok(a) => assert(a.mimeType == "image/svg+xml", "SPA dot-in-route should fall back to configured spaEntry")
+        error(e) => assert(false, "SPA dot-in-route fallback should succeed: ${e}")
+    }
+
+    match readAssetFromDir("example/assets", "/does-not-exist.png", true) {
+        ok(_) => assert(false, "missing asset with known extension should return error")
+        error(e) => assert(e.len > 0, "missing asset error should be non-empty")
+    }
+
+    match readAssetFromDir("example", "/assets", false) {
+        ok(_) => assert(false, "directory without index.html and no spaFallback should error")
+        error(e) => assert(e.contains("directory"), "directory error message should mention directory")
+    }
+
+    match readAssetFromDir("example", "/assets", true, "assets/paceman.svg") {
+        ok(a) => assert(a.mimeType == "image/svg+xml", "directory with spaFallback should fall back to spaEntry")
+        error(e) => assert(false, "directory spaFallback should succeed: ${e}")
+    }
+
+    match readAssetFromDir("example/assets", "/unknown-route", true, "missing-entry.html") {
+        ok(_) => assert(false, "missing spaEntry should return error")
+        error(e) => assert(e.len > 0, "missing spaEntry error should be non-empty")
+    }
+
+    let schemeReq = HuskSchemeRequest("app", "/search", "q=husk&page=2", "app://localhost/search?q=husk&page=2")
+    let qp = schemeReq.queryParams()
+    assert(qp.get("q") == "husk" && qp.get("page") == "2", "HuskSchemeRequest.queryParams should parse query")
+}

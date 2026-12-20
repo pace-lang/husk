@@ -1,0 +1,13 @@
+import husk
+
+fn main() {
+    assert(isAllowedExternalUrl("https://example.com"), "https should be allowed")
+    assert(isAllowedExternalUrl("http://localhost:3000/docs"), "http should be allowed")
+    assert(isAllowedExternalUrl("HTTPS://PACE-LANG.ORG"), "uppercase HTTPS should be allowed")
+
+    assert(!isAllowedExternalUrl("javascript:alert(1)"), "javascript scheme must be rejected")
+    assert(!isAllowedExternalUrl("file:///etc/passwd"), "file scheme must be rejected")
+    assert(!isAllowedExternalUrl("data:text/html,<h1>hi</h1>"), "data scheme must be rejected")
+    assert(!isAllowedExternalUrl("app://localhost/"), "custom app scheme must not open externally")
+    assert(!isAllowedExternalUrl(""), "empty URL must be rejected")
+}
