@@ -1,4 +1,4 @@
-/// `pace husk init <name>` — scaffolds a new vanilla Husk desktop app.
+/// `pace husk init <name> [--template vanilla|vite-react]` — scaffolds a new Husk desktop app.
 
 import std.io { Directory, File }
 
@@ -16,7 +16,119 @@ fn _writeFile(path: string, contents: string) -> bool {
     }
 }
 
-export fn runInit(projectName: string) -> int {
+fn _ensureDir(path: string) -> bool {
+    return match Directory.makeAll(path) {
+        ok(_) => true
+        error(e) => {
+            println("[husk] Error: failed to create ${path}: ${e}")
+            false
+        }
+    }
+}
+
+fn _huskSvg() -> string {
+    return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\" width=\"256\" height=\"256\" role=\"img\" aria-label=\"Husk Framework Logo\">\n  <defs>\n    <linearGradient id=\"shell-teal\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"100%\">\n      <stop offset=\"0%\" stop-color=\"#2DD4BF\" />\n      <stop offset=\"100%\" stop-color=\"#0D9488\" />\n    </linearGradient>\n    <linearGradient id=\"shell-light\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"100%\">\n      <stop offset=\"0%\" stop-color=\"#F8FAFC\" />\n      <stop offset=\"100%\" stop-color=\"#CBD5E1\" />\n    </linearGradient>\n  </defs>\n  <path d=\"M 118 52 L 57 87 L 57 169 L 118 204\" fill=\"none\" stroke=\"url(#shell-teal)\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\" />\n  <path d=\"M 138 52 L 199 87 L 199 169 L 138 204\" fill=\"none\" stroke=\"url(#shell-light)\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-linejoin=\"round\" />\n  <g>\n    <rect x=\"96\" y=\"94\" width=\"16\" height=\"68\" rx=\"4\" fill=\"#F8FAFC\" />\n    <rect x=\"144\" y=\"94\" width=\"16\" height=\"68\" rx=\"4\" fill=\"#F8FAFC\" />\n    <rect x=\"110\" y=\"120\" width=\"36\" height=\"16\" rx=\"3\" fill=\"#2DD4BF\" />\n  </g>\n</svg>\n"
+}
+
+fn _mainPaceSource() -> string {
+    return "import husk\nimport std.env as env\n\nfn main() {\n    let manifest = match HuskManifest.load(\"pace.toml\") {\n        ok(m) => m\n        error(_) => HuskManifest()\n    }\n\n    let useDev = env.get(\"HUSK_DEV\") == \"1\"\n\n    match Husk.create(manifest.window) {\n        ok(app) => {\n            let _ = app.bindString(\"greet\", (name: string) -> string => {\n                return \"Hello from Pace, \${name}!\"\n            })\n\n            let _ = app.openApp(manifest, useDev)\n            app.run()\n        }\n        error(err) => println(\"Failed to open window: \${err}\")\n    }\n}\n"
+}
+
+fn _initVanilla(dirName: string, name: string) -> int {
+    if !_ensureDir("${dirName}/src") || !_ensureDir("${dirName}/dist") || !_ensureDir("${dirName}/assets") {
+        return 1
+    }
+
+    let manifest = "[package]\nname = \"${name}\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.3.0\"\n\n[dependencies]\nhusk = \"0.1.0\"\n\n[tool.husk]\ntitle = \"${dirName}\"\nicon = \"assets/husk.svg\"\nwidth = 1024\nheight = 720\ncentered = true\ndevTools = true\n\n[tool.husk.build]\nfrontendDist = \"dist\"\nspaEntry = \"index.html\"\nscheme = \"app\"\n"
+
+    let indexHtml = "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>${dirName}</title>\n    <style>\n      body { font-family: system-ui, sans-serif; margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0b1120; color: #e2e8f0; }\n      .card { text-align: center; padding: 2rem 2.5rem; border: 1px solid #1e293b; border-radius: 12px; background: #0f172a; }\n      button { margin-top: 1rem; padding: 0.6rem 1.2rem; border-radius: 8px; border: 0; background: #38bdf8; color: #082f49; font-weight: 600; cursor: pointer; }\n    </style>\n  </head>\n  <body>\n    <div class=\"card\">\n      <h1>${dirName}</h1>\n      <p id=\"msg\">Built with Husk + Pace</p>\n      <button id=\"btn\">Greet from Pace</button>\n    </div>\n    <script>\n      document.getElementById('btn').addEventListener('click', async () => {\n        const reply = await window.greet('Husk');\n        document.getElementById('msg').textContent = reply;\n      });\n    </script>\n  </body>\n</html>\n"
+
+    if !_writeFile("${dirName}/pace.toml", manifest) {
+        return 1
+    }
+    if !_writeFile("${dirName}/src/main.pace", _mainPaceSource()) {
+        return 1
+    }
+    if !_writeFile("${dirName}/dist/index.html", indexHtml) {
+        return 1
+    }
+    if !_writeFile("${dirName}/assets/husk.svg", _huskSvg()) {
+        return 1
+    }
+    if !_writeFile("${dirName}/.gitignore", "build/\n") {
+        return 1
+    }
+
+    println("[husk] Created new vanilla Husk app in ./${dirName}")
+    println("")
+    println("Next steps:")
+    println("  cd ${dirName}")
+    println("  pace install")
+    println("  pace husk dev")
+    return 0
+}
+
+fn _initViteReact(dirName: string, name: string) -> int {
+    if !_ensureDir("${dirName}/src") || !_ensureDir("${dirName}/web/src") || !_ensureDir("${dirName}/assets") {
+        return 1
+    }
+
+    let manifest = "[package]\nname = \"${name}\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.3.0\"\n\n[dependencies]\nhusk = \"0.1.0\"\n\n[tool.husk]\ntitle = \"${dirName}\"\nicon = \"assets/husk.svg\"\nwidth = 1024\nheight = 720\ncentered = true\ndevTools = true\n\n[tool.husk.build]\ndevUrl = \"http://localhost:5173\"\nfrontendDist = \"web/dist\"\nspaEntry = \"index.html\"\nscheme = \"app\"\nbeforeDevCommand = \"bun run --cwd web dev\"\nbeforeBuildCommand = \"bun run --cwd web build\"\n"
+
+    let pkgJson = "{\n  \"name\": \"${dirName}-web\",\n  \"private\": true,\n  \"version\": \"0.1.0\",\n  \"type\": \"module\",\n  \"scripts\": {\n    \"dev\": \"vite\",\n    \"build\": \"vite build\"\n  },\n  \"dependencies\": {\n    \"react\": \"^19.0.0\",\n    \"react-dom\": \"^19.0.0\"\n  },\n  \"devDependencies\": {\n    \"@types/react\": \"^19.0.0\",\n    \"@types/react-dom\": \"^19.0.0\",\n    \"@vitejs/plugin-react\": \"^4.3.4\",\n    \"typescript\": \"^5.7.2\",\n    \"vite\": \"^6.0.0\"\n  }\n}\n"
+
+    let viteCfg = "import { defineConfig } from \"vite\";\nimport react from \"@vitejs/plugin-react\";\n\nexport default defineConfig({\n  plugins: [react()],\n  server: { port: 5173, strictPort: true },\n});\n"
+
+    let tsCfg = "{\n  \"compilerOptions\": {\n    \"target\": \"ES2022\",\n    \"lib\": [\"ES2022\", \"DOM\", \"DOM.Iterable\"],\n    \"module\": \"ESNext\",\n    \"skipLibCheck\": true,\n    \"moduleResolution\": \"bundler\",\n    \"allowImportingTsExtensions\": true,\n    \"isolatedModules\": true,\n    \"noEmit\": true,\n    \"jsx\": \"react-jsx\",\n    \"strict\": true\n  },\n  \"include\": [\"src\"]\n}\n"
+
+    let indexHtml = "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"UTF-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n    <title>${dirName}</title>\n  </head>\n  <body>\n    <div id=\"root\"></div>\n    <script type=\"module\" src=\"/src/main.tsx\"></script>\n  </body>\n</html>\n"
+
+    let mainTsx = "import { StrictMode } from \"react\";\nimport { createRoot } from \"react-dom/client\";\nimport App from \"./App\";\n\ncreateRoot(document.getElementById(\"root\")!).render(\n  <StrictMode>\n    <App />\n  </StrictMode>\n);\n"
+
+    let appTsx = "import { useState } from \"react\";\n\ndeclare global {\n  interface Window {\n    greet?: (name: string) => Promise<string>;\n  }\n}\n\nexport default function App() {\n  const [msg, setMsg] = useState(\"Built with Husk + Vite + React\");\n\n  async function handleGreet() {\n    if (!window.greet) {\n      setMsg(\"Husk IPC is not available\");\n      return;\n    }\n    setMsg(await window.greet(\"Husk\"));\n  }\n\n  return (\n    <main style={{ fontFamily: \"system-ui, sans-serif\", minHeight: \"100vh\", display: \"grid\", placeItems: \"center\", margin: 0, background: \"#0b1120\", color: \"#e2e8f0\" }}>\n      <div style={{ textAlign: \"center\", padding: \"2rem 2.5rem\", border: \"1px solid #1e293b\", borderRadius: 12, background: \"#0f172a\" }}>\n        <h1>${dirName}</h1>\n        <p>{msg}</p>\n        <button onClick={handleGreet} style={{ marginTop: \"1rem\", padding: \"0.6rem 1.2rem\", borderRadius: 8, border: 0, background: \"#38bdf8\", color: \"#082f49\", fontWeight: 600, cursor: \"pointer\" }}>Greet from Pace</button>\n      </div>\n    </main>\n  );\n}\n"
+
+    if !_writeFile("${dirName}/pace.toml", manifest) {
+        return 1
+    }
+    if !_writeFile("${dirName}/src/main.pace", _mainPaceSource()) {
+        return 1
+    }
+    if !_writeFile("${dirName}/web/package.json", pkgJson) {
+        return 1
+    }
+    if !_writeFile("${dirName}/web/vite.config.ts", viteCfg) {
+        return 1
+    }
+    if !_writeFile("${dirName}/web/tsconfig.json", tsCfg) {
+        return 1
+    }
+    if !_writeFile("${dirName}/web/index.html", indexHtml) {
+        return 1
+    }
+    if !_writeFile("${dirName}/web/src/main.tsx", mainTsx) {
+        return 1
+    }
+    if !_writeFile("${dirName}/web/src/App.tsx", appTsx) {
+        return 1
+    }
+    if !_writeFile("${dirName}/assets/husk.svg", _huskSvg()) {
+        return 1
+    }
+    if !_writeFile("${dirName}/.gitignore", "build/\nweb/node_modules/\nweb/dist/\n") {
+        return 1
+    }
+
+    println("[husk] Created new vite-react Husk app in ./${dirName}")
+    println("")
+    println("Next steps:")
+    println("  cd ${dirName}")
+    println("  bun --cwd web install")
+    println("  pace install")
+    println("  pace husk dev")
+    return 0
+}
+
+export fn runInit(projectName: string, template: string = "vanilla") -> int {
     let dirName = projectName.trim().replace(" ", "-")
     let name = _pkgName(dirName)
 
@@ -30,53 +142,16 @@ export fn runInit(projectName: string) -> int {
         return 1
     }
 
-    match Directory.makeAll("${dirName}/src") {
-        ok(_) => {
-        }
-        error(e) => {
-            println("[husk] Error: failed to create ${dirName}/src: ${e}")
-            return 1
-        }
+    let tmpl = template.trim().toLower()
+
+    if tmpl == "vanilla" {
+        return _initVanilla(dirName, name)
     }
 
-    match Directory.makeAll("${dirName}/dist") {
-        ok(_) => {
-        }
-        error(e) => {
-            println("[husk] Error: failed to create ${dirName}/dist: ${e}")
-            return 1
-        }
+    if tmpl == "vite-react" {
+        return _initViteReact(dirName, name)
     }
 
-    let manifest = "[package]\nname = \"${name}\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.3.0\"\n\n[dependencies]\nhusk = \"0.1.0\"\n\n[tool.husk]\ntitle = \"${dirName}\"\nwidth = 1024\nheight = 720\ncentered = true\ndevTools = true\n\n[tool.husk.build]\nfrontendDist = \"dist\"\nspaEntry = \"index.html\"\nscheme = \"app\"\n"
-
-    let mainPace = "import husk\nimport std.env as env\n\nfn main() {\n    let manifest = match HuskManifest.load(\"pace.toml\") {\n        ok(m) => m\n        error(_) => HuskManifest()\n    }\n\n    let useDev = env.get(\"HUSK_DEV\") == \"1\"\n\n    match Husk.create(manifest.window) {\n        ok(app) => {\n            let _ = app.bindString(\"greet\", (name: string) -> string => {\n                return \"Hello from Pace, \${name}!\"\n            })\n\n            let _ = app.openApp(manifest, useDev)\n            app.run()\n        }\n        error(err) => println(\"Failed to open window: \${err}\")\n    }\n}\n"
-
-    let indexHtml = "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>${dirName}</title>\n    <style>\n      body { font-family: system-ui, sans-serif; margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0b1120; color: #e2e8f0; }\n      .card { text-align: center; padding: 2rem 2.5rem; border: 1px solid #1e293b; border-radius: 12px; background: #0f172a; }\n      button { margin-top: 1rem; padding: 0.6rem 1.2rem; border-radius: 8px; border: 0; background: #38bdf8; color: #082f49; font-weight: 600; cursor: pointer; }\n    </style>\n  </head>\n  <body>\n    <div class=\"card\">\n      <h1>${dirName}</h1>\n      <p id=\"msg\">Built with Husk + Pace</p>\n      <button id=\"btn\">Greet from Pace</button>\n    </div>\n    <script>\n      document.getElementById('btn').addEventListener('click', async () => {\n        const reply = await window.greet('Husk');\n        document.getElementById('msg').textContent = reply;\n      });\n    </script>\n  </body>\n</html>\n"
-
-    let gitignore = "build/\n"
-
-    if !_writeFile("${dirName}/pace.toml", manifest) {
-        return 1
-    }
-
-    if !_writeFile("${dirName}/src/main.pace", mainPace) {
-        return 1
-    }
-
-    if !_writeFile("${dirName}/dist/index.html", indexHtml) {
-        return 1
-    }
-
-    if !_writeFile("${dirName}/.gitignore", gitignore) {
-        return 1
-    }
-
-    println("[husk] Created new Husk app in ./${dirName}")
-    println("")
-    println("Next steps:")
-    println("  cd ${dirName}")
-    println("  pace install")
-    println("  pace husk dev")
-    return 0
+    println("[husk] Error: unknown template '${template}' (expected 'vanilla' or 'vite-react')")
+    return 1
 }

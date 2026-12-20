@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Husk Framework Logo">
+  <defs>
+    
+    <linearGradient id="shell-teal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2DD4BF" />
+      <stop offset="100%" stop-color="#0D9488" />
+    </linearGradient>
+
+    
+    <linearGradient id="shell-light" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F8FAFC" />
+      <stop offset="100%" stop-color="#CBD5E1" />
+    </linearGradient>
+  </defs>
+
+  
+  <path d="M 118 52 L 57 87 L 57 169 L 118 204" fill="none" stroke="url(#shell-teal)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 138 52 L 199 87 L 199 169 L 138 204" fill="none" stroke="url(#shell-light)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" />
+
+  
+  <g>
+    <rect x="96" y="94" width="16" height="68" rx="4" fill="#F8FAFC" />
+    <rect x="144" y="94" width="16" height="68" rx="4" fill="#F8FAFC" />
+    <rect x="110" y="120" width="36" height="16" rx="3" fill="#2DD4BF" />
+  </g>
+</svg>

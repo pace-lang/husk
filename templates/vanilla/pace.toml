@@ -10,6 +10,7 @@ husk = { path = "../.." }
 
 [tool.husk]
 title = "Husk Vanilla App"
+icon = "assets/husk.svg"
 width = 1024
 height = 720
 centered = true

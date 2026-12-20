@@ -1,0 +1,25 @@
+[package]
+name = "husk_vite_react_app"
+version = "0.1.0"
+
+[environment]
+sdk = ">=0.3.0"
+
+[dependencies]
+husk = { path = "../.." }
+
+[tool.husk]
+title = "Husk Vite React App"
+icon = "assets/husk.svg"
+width = 1024
+height = 720
+centered = true
+devTools = true
+
+[tool.husk.build]
+devUrl = "http://localhost:5173"
+frontendDist = "web/dist"
+spaEntry = "index.html"
+scheme = "app"
+beforeDevCommand = "bun run --cwd web dev"
+beforeBuildCommand = "bun run --cwd web build"

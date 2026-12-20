@@ -11,7 +11,7 @@ fn _printHelp() -> Unit {
     println("pace-husk — CLI runner for Husk desktop apps")
     println("")
     println("Usage:")
-    println("  pace husk init <name>                Scaffold a new vanilla Husk app")
+    println("  pace husk init <name> [--template <t>] Scaffold a new Husk app (vanilla | vite-react)")
     println("  pace husk dev [pace-run-args...]     Start beforeDevCommand, wait for devUrl, run `HUSK_DEV=1 pace run`")
     println("  pace husk build [pace-build-args...] Run beforeBuildCommand, verify frontendDist, run `pace build`")
     println("  pace husk info                       Check Pace toolchain and system WebView libraries")
@@ -39,11 +39,26 @@ fn main() {
 
     if cmd == "init" {
         if argv.len < 3 {
-            println("[husk] Usage: pace husk init <name>")
+            println("[husk] Usage: pace husk init <name> [--template vanilla|vite-react]")
             process.exit(1)
         }
 
-        process.exit(runInit(argv[2]))
+        var tmpl = "vanilla"
+        var i = 3
+
+        while i < argv.len {
+            let arg = argv[i]
+
+            if (arg == "--template" || arg == "-t") && i + 1 < argv.len {
+                tmpl = argv[i + 1]
+                i = i + 2
+            } else {
+                println("[husk] Unknown init option: ${arg}")
+                process.exit(1)
+            }
+        }
+
+        process.exit(runInit(argv[2], tmpl))
     }
 
     let manifest = match loadManifest() {
