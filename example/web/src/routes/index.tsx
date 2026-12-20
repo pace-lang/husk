@@ -222,6 +222,7 @@ function PacemanApp() {
 
   const collections = appStateQuery.data?.collections ?? []
   const requests = appStateQuery.data?.requests ?? []
+  const appVersion = appStateQuery.data?.version ?? ""
   const history = historyQuery.data ?? []
 
   // Open first saved request once on initial load
@@ -1056,7 +1057,7 @@ function PacemanApp() {
             Export
           </button>
           <span className="border-l border-border/70 pl-3 font-mono text-[10px]">
-            Paceman v0.1.0
+            {appVersion ? `Paceman v${appVersion}` : "Paceman"}
           </span>
         </div>
       </footer>

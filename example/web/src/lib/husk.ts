@@ -44,6 +44,7 @@ export interface HistoryItem extends HistorySummaryItem {
 export interface AppStatePayload {
   collections: CollectionItem[]
   requests: SavedRequestItem[]
+  version?: string
 }
 
 export interface HttpSendResponse {
