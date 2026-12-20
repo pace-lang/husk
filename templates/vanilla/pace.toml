@@ -1,12 +1,12 @@
 [package]
-name = "husk-vanilla-app"
+name = "husk_vanilla_app"
 version = "0.1.0"
 
 [environment]
 sdk = ">=0.3.0"
 
 [dependencies]
-husk = "0.1.0"
+husk = { path = "../.." }
 
 [tool.husk]
 title = "Husk Vanilla App"

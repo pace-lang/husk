@@ -2,8 +2,8 @@
 
 import std.io { Directory, File }
 
-fn _slugName(raw: string) -> string {
-    return raw.trim().replace(" ", "-")
+fn _pkgName(raw: string) -> string {
+    return raw.trim().replace(" ", "_").replace("-", "_")
 }
 
 fn _writeFile(path: string, contents: string) -> bool {
@@ -17,64 +17,65 @@ fn _writeFile(path: string, contents: string) -> bool {
 }
 
 export fn runInit(projectName: string) -> int {
-    let name = _slugName(projectName)
+    let dirName = projectName.trim().replace(" ", "-")
+    let name = _pkgName(dirName)
 
-    if name.isEmpty {
+    if dirName.isEmpty || name.isEmpty {
         println("[husk] Error: project name cannot be empty")
         return 1
     }
 
-    if Directory.exists(name) || File.exists(name) {
-        println("[husk] Error: '${name}' already exists")
+    if Directory.exists(dirName) || File.exists(dirName) {
+        println("[husk] Error: '${dirName}' already exists")
         return 1
     }
 
-    match Directory.makeAll("${name}/src") {
+    match Directory.makeAll("${dirName}/src") {
         ok(_) => {
         }
         error(e) => {
-            println("[husk] Error: failed to create ${name}/src: ${e}")
+            println("[husk] Error: failed to create ${dirName}/src: ${e}")
             return 1
         }
     }
 
-    match Directory.makeAll("${name}/dist") {
+    match Directory.makeAll("${dirName}/dist") {
         ok(_) => {
         }
         error(e) => {
-            println("[husk] Error: failed to create ${name}/dist: ${e}")
+            println("[husk] Error: failed to create ${dirName}/dist: ${e}")
             return 1
         }
     }
 
-    let manifest = "[package]\nname = \"${name}\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.3.0\"\n\n[dependencies]\nhusk = \"0.1.0\"\n\n[tool.husk]\ntitle = \"${name}\"\nwidth = 1024\nheight = 720\ncentered = true\ndevTools = true\n\n[tool.husk.build]\nfrontendDist = \"dist\"\nspaEntry = \"index.html\"\nscheme = \"app\"\n"
+    let manifest = "[package]\nname = \"${name}\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.3.0\"\n\n[dependencies]\nhusk = \"0.1.0\"\n\n[tool.husk]\ntitle = \"${dirName}\"\nwidth = 1024\nheight = 720\ncentered = true\ndevTools = true\n\n[tool.husk.build]\nfrontendDist = \"dist\"\nspaEntry = \"index.html\"\nscheme = \"app\"\n"
 
     let mainPace = "import husk\nimport std.env as env\n\nfn main() {\n    let manifest = match HuskManifest.load(\"pace.toml\") {\n        ok(m) => m\n        error(_) => HuskManifest()\n    }\n\n    let useDev = env.get(\"HUSK_DEV\") == \"1\"\n\n    match Husk.create(manifest.window) {\n        ok(app) => {\n            let _ = app.bindString(\"greet\", (name: string) -> string => {\n                return \"Hello from Pace, \${name}!\"\n            })\n\n            let _ = app.openApp(manifest, useDev)\n            app.run()\n        }\n        error(err) => println(\"Failed to open window: \${err}\")\n    }\n}\n"
 
-    let indexHtml = "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>${name}</title>\n    <style>\n      body { font-family: system-ui, sans-serif; margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0b1120; color: #e2e8f0; }\n      .card { text-align: center; padding: 2rem 2.5rem; border: 1px solid #1e293b; border-radius: 12px; background: #0f172a; }\n      button { margin-top: 1rem; padding: 0.6rem 1.2rem; border-radius: 8px; border: 0; background: #38bdf8; color: #082f49; font-weight: 600; cursor: pointer; }\n    </style>\n  </head>\n  <body>\n    <div class=\"card\">\n      <h1>${name}</h1>\n      <p id=\"msg\">Built with Husk + Pace</p>\n      <button id=\"btn\">Greet from Pace</button>\n    </div>\n    <script>\n      document.getElementById('btn').addEventListener('click', async () => {\n        const reply = await window.greet('Husk');\n        document.getElementById('msg').textContent = reply;\n      });\n    </script>\n  </body>\n</html>\n"
+    let indexHtml = "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <title>${dirName}</title>\n    <style>\n      body { font-family: system-ui, sans-serif; margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0b1120; color: #e2e8f0; }\n      .card { text-align: center; padding: 2rem 2.5rem; border: 1px solid #1e293b; border-radius: 12px; background: #0f172a; }\n      button { margin-top: 1rem; padding: 0.6rem 1.2rem; border-radius: 8px; border: 0; background: #38bdf8; color: #082f49; font-weight: 600; cursor: pointer; }\n    </style>\n  </head>\n  <body>\n    <div class=\"card\">\n      <h1>${dirName}</h1>\n      <p id=\"msg\">Built with Husk + Pace</p>\n      <button id=\"btn\">Greet from Pace</button>\n    </div>\n    <script>\n      document.getElementById('btn').addEventListener('click', async () => {\n        const reply = await window.greet('Husk');\n        document.getElementById('msg').textContent = reply;\n      });\n    </script>\n  </body>\n</html>\n"
 
     let gitignore = "build/\n"
 
-    if !_writeFile("${name}/pace.toml", manifest) {
+    if !_writeFile("${dirName}/pace.toml", manifest) {
         return 1
     }
 
-    if !_writeFile("${name}/src/main.pace", mainPace) {
+    if !_writeFile("${dirName}/src/main.pace", mainPace) {
         return 1
     }
 
-    if !_writeFile("${name}/dist/index.html", indexHtml) {
+    if !_writeFile("${dirName}/dist/index.html", indexHtml) {
         return 1
     }
 
-    if !_writeFile("${name}/.gitignore", gitignore) {
+    if !_writeFile("${dirName}/.gitignore", gitignore) {
         return 1
     }
 
-    println("[husk] Created new Husk app in ./${name}")
+    println("[husk] Created new Husk app in ./${dirName}")
     println("")
     println("Next steps:")
-    println("  cd ${name}")
+    println("  cd ${dirName}")
     println("  pace install")
     println("  pace husk dev")
     return 0
