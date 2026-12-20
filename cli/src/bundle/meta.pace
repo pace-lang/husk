@@ -1,0 +1,106 @@
+/// Package metadata and architecture helpers for `pace husk bundle`.
+
+import std.process as process
+import std.toml as toml
+
+export class PackageMeta {
+    var name: string
+    var version: string
+
+    fn init(name: string, version: string) {
+        self.name = name
+        self.version = version
+    }
+}
+
+export fn loadPackageMeta(path: string = "pace.toml") -> Result<PackageMeta, string> {
+    let doc = toml.read(path)?
+    let rootOpt = doc.asTable()
+
+    if rootOpt == null {
+        return error("Expected TOML table at root of ${path}")
+    }
+
+    let pkgVal = rootOpt!.get("package")
+
+    if pkgVal == null {
+        return error("Missing [package] section in ${path}")
+    }
+
+    let pkgTblOpt = pkgVal!.asTable()
+
+    if pkgTblOpt == null {
+        return error("Expected [package] to be a TOML table in ${path}")
+    }
+
+    let pkgTbl = pkgTblOpt!
+    let nameVal = pkgTbl.get("name")
+    let verVal = pkgTbl.get("version")
+
+    let name = if nameVal != null {
+        nameVal!.asString() ?? ""
+    } else {
+        ""
+    }
+
+    let version = if verVal != null {
+        verVal!.asString() ?? "0.1.0"
+    } else {
+        "0.1.0"
+    }
+
+    if name.isEmpty {
+        return error("Missing [package].name in ${path}")
+    }
+
+    return ok(PackageMeta(name, version))
+}
+
+export fn detectDebArch() -> string {
+    match process.run("uname -m") {
+        ok(out) => {
+            let m = out.stdout.trim()
+
+            if m == "x86_64" {
+                return "amd64"
+            }
+
+            if m == "aarch64" || m == "arm64" {
+                return "arm64"
+            }
+
+            if !m.isEmpty {
+                return m
+            }
+
+            return "amd64"
+        }
+        error(_) => {
+            return "amd64"
+        }
+    }
+}
+
+export fn iconExtension(iconPath: string) -> string {
+    let lower = iconPath.toLower()
+
+    if lower.endsWith(".svg") {
+        return "svg"
+    }
+
+    if lower.endsWith(".png") {
+        return "png"
+    }
+
+    return "svg"
+}
+
+export fn desktopEntryContent(appName: string, title: string, execName: string, categories: List<string>) -> string {
+    let safeTitle = title.replace("\r", " ").replace("\n", " ")
+    let cats = if categories.len > 0 {
+        "${categories.join(";")};"
+    } else {
+        "Utility;"
+    }
+    return "[Desktop Entry]\nType=Application\nName=${safeTitle}\nExec=${execName}\nIcon=${appName}\nCategories=${cats}\nStartupWMClass=${appName}\nTerminal=false\n"
+}

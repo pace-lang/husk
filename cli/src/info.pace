@@ -41,5 +41,11 @@ export fn runInfo() -> int {
         println("  [warn] pkg-config not found; skipping native library checks")
     }
 
+    println("")
+    println("Bundling Tools (optional):")
+    _checkTool("tar", "tar")
+    _checkTool("dpkg-deb", "dpkg-deb")
+    _checkTool("appimagetool", "appimagetool")
+
     return 0
 }

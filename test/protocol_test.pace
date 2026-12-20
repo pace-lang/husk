@@ -10,7 +10,12 @@ fn main() {
     assert(mimeTypeForPath("/app/main.js") == "application/javascript", "js mime type")
     assert(mimeTypeForPath("/app/data.json") == "application/json", "json mime type")
     assert(mimeTypeForPath("/app/logo.svg") == "image/svg+xml", "svg mime type")
-    assert(mimeTypeForPath("/app/HERO.PNG?v=2#top") == "image/png", "case-insensitive + query-stripped mime type")
+
+    assert(
+        mimeTypeForPath("/app/HERO.PNG?v=2#top") == "image/png",
+        "case-insensitive + query-stripped mime type"
+    )
+
     assert(mimeTypeForPath("/app/photo.avif") == "image/avif", "avif mime type")
     assert(mimeTypeForPath("/app/video.mp4") == "video/mp4", "mp4 mime type")
     assert(mimeTypeForPath("/app/doc.pdf") == "application/pdf", "pdf mime type")
@@ -35,7 +40,10 @@ fn main() {
     }
 
     match readAssetFromDir("example/assets", "/users/john.doe", true, "paceman.svg") {
-        ok(a) => assert(a.mimeType == "image/svg+xml", "SPA dot-in-route should fall back to configured spaEntry")
+        ok(a) => assert(
+            a.mimeType == "image/svg+xml",
+            "SPA dot-in-route should fall back to configured spaEntry"
+        )
         error(e) => assert(false, "SPA dot-in-route fallback should succeed: ${e}")
     }
 
@@ -46,11 +54,17 @@ fn main() {
 
     match readAssetFromDir("example", "/assets", false) {
         ok(_) => assert(false, "directory without index.html and no spaFallback should error")
-        error(e) => assert(e.contains("directory"), "directory error message should mention directory")
+        error(e) => assert(
+            e.contains("directory"),
+            "directory error message should mention directory"
+        )
     }
 
     match readAssetFromDir("example", "/assets", true, "assets/paceman.svg") {
-        ok(a) => assert(a.mimeType == "image/svg+xml", "directory with spaFallback should fall back to spaEntry")
+        ok(a) => assert(
+            a.mimeType == "image/svg+xml",
+            "directory with spaFallback should fall back to spaEntry"
+        )
         error(e) => assert(false, "directory spaFallback should succeed: ${e}")
     }
 
@@ -59,11 +73,25 @@ fn main() {
         error(e) => assert(e.len > 0, "missing spaEntry error should be non-empty")
     }
 
-    let schemeReq = HuskSchemeRequest("app", "/search", "q=husk&page=2", "app://localhost/search?q=husk&page=2")
+    let schemeReq = HuskSchemeRequest(
+        "app",
+        "/search",
+        "q=husk&page=2",
+        "app://localhost/search?q=husk&page=2"
+    )
+
     let qp = schemeReq.queryParams()
-    assert(qp.get("q") == "husk" && qp.get("page") == "2", "HuskSchemeRequest.queryParams should parse query")
+
+    assert(
+        qp.get("q") == "husk" && qp.get("page") == "2",
+        "HuskSchemeRequest.queryParams should parse query"
+    )
 
     // Bundle asset dir resolution fallback
     let resolvedFallback = resolveBundleAssetDir("custom/dist")
-    assert(resolvedFallback == "custom/dist", "resolveBundleAssetDir should fall back to frontendDist when no bundle dir exists")
+
+    assert(
+        resolvedFallback == "custom/dist",
+        "resolveBundleAssetDir should fall back to frontendDist when no bundle dir exists"
+    )
 }

@@ -56,6 +56,10 @@ export struct HuskReply {
     fn emit(event: string, payloadJson: string) -> Unit {
         let evLit = json.encode(event)
         let payloadLit = json.encode(payloadJson)
-        enqueueHuskEval(self._huskId, "window.husk && window.husk._emitRaw(${evLit}, ${payloadLit});")
+
+        enqueueHuskEval(
+            self._huskId,
+            "window.husk && window.husk._emitRaw(${evLit}, ${payloadLit});"
+        )
     }
 }

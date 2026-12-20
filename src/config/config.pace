@@ -18,7 +18,24 @@ export class HuskConfig {
     var openExternalLinks: bool
 
     /// Creates a `HuskConfig` with sensible desktop window defaults.
-    fn init(title: string = "Husk App", width: int = 1024, height: int = 768, minWidth: int = 0, minHeight: int = 0, resizable: bool = true, decorated: bool = true, maximized: bool = false, fullscreen: bool = false, centered: bool = false, devTools: bool = false, userAgent: string = "", initScript: string = "", backgroundColor: string = "", icon: string = "", openExternalLinks: bool = true) {
+    fn init(
+        title: string = "Husk App",
+        width: int = 1024,
+        height: int = 768,
+        minWidth: int = 0,
+        minHeight: int = 0,
+        resizable: bool = true,
+        decorated: bool = true,
+        maximized: bool = false,
+        fullscreen: bool = false,
+        centered: bool = false,
+        devTools: bool = false,
+        userAgent: string = "",
+        initScript: string = "",
+        backgroundColor: string = "",
+        icon: string = "",
+        openExternalLinks: bool = true
+    ) {
         self.title = title
         self.width = width
         self.height = height

@@ -42,7 +42,6 @@ fn _handleScriptMessage(p: Husk, msgText: string) -> Unit {
         }
         ok(obj) => {
             let evalIdVal = obj.get("__evalId")
-
             if evalIdVal != null {
                 let evalId = evalIdVal!.asInt() ?? 0
                 let cbOpt = p._evalCallbacks.get(evalId)
@@ -50,17 +49,21 @@ fn _handleScriptMessage(p: Husk, msgText: string) -> Unit {
                 if cbOpt != null {
                     let _ = p._evalCallbacks.remove(evalId)
                     let okVal = obj.get("ok")
+
                     let isOk = if okVal != null {
                         okVal!.asBool() ?? false
                     } else {
                         false
                     }
+
                     let valObj = obj.get("value")
+
                     let valStr = if valObj != null {
                         valObj!.asString() ?? ""
                     } else {
                         ""
                     }
+
                     let cb = cbOpt!
 
                     if isOk {
@@ -72,14 +75,11 @@ fn _handleScriptMessage(p: Husk, msgText: string) -> Unit {
 
                 return
             }
-
             let idVal = obj.get("id")
             let methodVal = obj.get("method")
-
             if idVal == null || methodVal == null {
                 return
             }
-
             let reqId = json.encode(idVal!)
             let method = methodVal!.asString() ?? ""
             let paramsVal = obj.get("params")
@@ -89,9 +89,9 @@ fn _handleScriptMessage(p: Husk, msgText: string) -> Unit {
                 "null"
             }
             let handlerOpt = p._handlers.get(method)
-
             if handlerOpt != null {
                 let handler = handlerOpt!
+
                 let replyJs = match handler(paramsJson) {
                     ok(valJson) => {
                         let valLit = json.encode(valJson)
@@ -102,6 +102,7 @@ fn _handleScriptMessage(p: Husk, msgText: string) -> Unit {
                         "window.__huskReject(${reqId}, ${errLit});"
                     }
                 }
+
                 let _ = p._backend.eval(replyJs)
             } else {
                 let asyncOpt = p._asyncHandlers.get(method)
@@ -153,6 +154,7 @@ export class Husk {
         setHuskEvalHook((id: int, js: string) -> Unit => {
             _dispatchHuskEval(id, js)
         })
+
         let huskId = _registry.nextId
         _registry.nextId = huskId + 1
         let openExternal = config.openExternalLinks
@@ -182,8 +184,10 @@ export class Husk {
                     if p._onNewWindowCb != null {
                         let cb = p._onNewWindowCb!
                         cb(uri)
-                    } else if openExternal && isAllowedExternalUrl(uri) {
-                        let _ = p._backend.openExternal(uri)
+                    } else {
+                        if openExternal && isAllowedExternalUrl(uri) {
+                            let _ = p._backend.openExternal(uri)
+                        }
                     }
                 }
             },
@@ -237,7 +241,7 @@ export class Husk {
                 }
 
                 return error("No handler registered for scheme: ${req.scheme}")
-            },
+            }
         )
 
         let backend = createBackend(config, callbacks)?

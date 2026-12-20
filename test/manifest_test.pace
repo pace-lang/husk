@@ -44,7 +44,12 @@ fn main() {
     assert(cfg.centered, "withCentered should update centered")
     assert(cfg.devTools, "withDevTools should update devTools")
     assert(cfg.userAgent == "HuskTest/0.1", "withUserAgent should update userAgent")
-    assert(cfg.initScript == "window.__huskBooted = true;", "withInitScript should update initScript")
+
+    assert(
+        cfg.initScript == "window.__huskBooted = true;",
+        "withInitScript should update initScript"
+    )
+
     assert(cfg.backgroundColor == "#0b1120", "withBackgroundColor should update backgroundColor")
     assert(cfg.icon == "icon.png", "withIcon should update icon")
     assert(!cfg.openExternalLinks, "withOpenExternalLinks should update flag")
@@ -70,6 +75,7 @@ fn main() {
 
     // Build hooks
     let hookToml = "[tool.husk.build]\ndevUrl = \"http://localhost:5173\"\nbeforeDevCommand = \"bun run dev\"\nbeforeBuildCommand = \"bun run build\"\n"
+
     match HuskManifest.parse(hookToml) {
         ok(m) => {
             assert(m.build.beforeDevCommand == "bun run dev", "beforeDevCommand should parse")
@@ -111,15 +117,28 @@ fn main() {
 
     // Bundle configuration parsing ([tool.husk.bundle])
     let bundleToml = "[tool.husk]\ntitle = \"Bundled\"\nicon = \"assets/husk.svg\"\n\n[tool.husk.bundle]\nactive = true\nidentifier = \"org.pace.bundled\"\ntargets = [\"deb\", \"tar\"]\ncategories = [\"Development\", \"Utility\"]\nshortDescription = \"Demo bundled app\"\nmaintainer = \"Pace Team <team@pace-lang.org>\"\n"
+
     match HuskManifest.parse(bundleToml) {
         ok(m) => {
             assert(m.bundle.active, "bundle active should parse")
             assert(m.bundle.identifier == "org.pace.bundled", "bundle identifier should parse")
-            assert(m.bundle.targets.len == 2 && m.bundle.targets[0] == "deb", "bundle targets should parse")
+            assert(
+                m.bundle.targets.len == 2 && m.bundle.targets[0] == "deb",
+                "bundle targets should parse"
+            )
             assert(m.bundle.icon == "assets/husk.svg", "bundle icon should default to window icon")
-            assert(m.bundle.categories.len == 2 && m.bundle.categories[0] == "Development", "bundle categories should parse")
-            assert(m.bundle.shortDescription == "Demo bundled app", "bundle shortDescription should parse")
-            assert(m.bundle.maintainer == "Pace Team <team@pace-lang.org>", "bundle maintainer should parse")
+            assert(
+                m.bundle.categories.len == 2 && m.bundle.categories[0] == "Development",
+                "bundle categories should parse"
+            )
+            assert(
+                m.bundle.shortDescription == "Demo bundled app",
+                "bundle shortDescription should parse"
+            )
+            assert(
+                m.bundle.maintainer == "Pace Team <team@pace-lang.org>",
+                "bundle maintainer should parse"
+            )
         }
         error(e) => assert(false, "HuskManifest.parse with bundle section should succeed: ${e}")
     }

@@ -1,12 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Paceman API Client Logo">
   <defs>
     
-    <linearGradient id="bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#1E293B" />
-      <stop offset="100%" stop-color="#0F172A" />
-    </linearGradient>
-
-    
     <linearGradient id="pac-grad" x1="15%" y1="15%" x2="85%" y2="85%">
       <stop offset="0%" stop-color="#FDE047" />
       <stop offset="55%" stop-color="#F59E0B" />
@@ -24,9 +18,6 @@
       <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000000" flood-opacity="0.35" />
     </filter>
   </defs>
-
-  
-  <rect width="256" height="256" fill="url(#bg-grad)" />
 
   
   <g stroke="#F59E0B" stroke-width="7" stroke-linecap="round" opacity="0.85">

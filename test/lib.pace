@@ -2,7 +2,11 @@ import husk
 
 fn main() {
     let filter = HuskFileFilter("JSON", ["*.json"])
-    assert(filter.name == "JSON" && filter.patterns.len == 1, "HuskFileFilter should store name and patterns")
+
+    assert(
+        filter.name == "JSON" && filter.patterns.len == 1,
+        "HuskFileFilter should store name and patterns"
+    )
 
     let cfg = HuskConfig()
         .withTitle("Husk Test")
@@ -85,24 +89,41 @@ fn main() {
                 }
                 error(e) => assert(false, "emit on open husk should succeed: ${e}")
             }
-            let _ = p.registerScheme("App", (path: string) -> Result<HuskAsset, string> => {
-                if path == "/hello" {
-                    return ok(HuskAsset("<h1>Hello from app://</h1>"))
-                }
+            let _ = p
+                .registerScheme("App", (path: string) -> Result<HuskAsset, string> => {
+                    if path == "/hello" {
+                        return ok(HuskAsset("<h1>Hello from app://</h1>"))
+                    }
 
-                return error("Not found: ${path}")
-            }).navigate("app://localhost/hello")
+                    return error("Not found: ${path}")
+                })
+                .navigate("app://localhost/hello")
             let _ = p.setClipboard("husk-clipboard-test")
             let _ = p.getClipboard()
             p.terminate()
             assert(p.isClosed(), "terminated husk should report closed")
             assert(closedCalled, "onClose callback should fire on terminate")
             assert(closedReportedTrue, "p.isClosed() should be true inside onClose callback")
-            assert(p.openFileDialog("Open") == null, "closed husk openFileDialog should return null")
-            assert(p.openFilesDialog("Open Many").len == 0, "closed husk openFilesDialog should return empty")
-            assert(p.saveFileDialog("Save", "out.txt") == null, "closed husk saveFileDialog should return null")
-            assert(p.openFolderDialog("Folder") == null, "closed husk openFolderDialog should return null")
-            assert(!p.confirmDialog("Confirm", "Noop"), "closed husk confirmDialog should return false")
+            assert(
+                p.openFileDialog("Open") == null,
+                "closed husk openFileDialog should return null"
+            )
+            assert(
+                p.openFilesDialog("Open Many").len == 0,
+                "closed husk openFilesDialog should return empty"
+            )
+            assert(
+                p.saveFileDialog("Save", "out.txt") == null,
+                "closed husk saveFileDialog should return null"
+            )
+            assert(
+                p.openFolderDialog("Folder") == null,
+                "closed husk openFolderDialog should return null"
+            )
+            assert(
+                !p.confirmDialog("Confirm", "Noop"),
+                "closed husk confirmDialog should return false"
+            )
             assert(p.getClipboard() == null, "closed husk getClipboard should return null")
         }
         error(msg) => {

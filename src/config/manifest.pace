@@ -2,7 +2,12 @@
 
 import husk.app { Husk }
 import husk.config.config { HuskConfig }
-import husk.protocol.asset { HuskAsset, readAssetFromDir, resolveBundleAssetDir }
+import husk.protocol.asset {
+    HuskAsset,
+    readAssetFromDir,
+    resolveBundleAssetDir,
+    resolveBundleFile,
+}
 import husk.protocol.scheme
 import husk.window.window
 import std.toml as toml
@@ -37,15 +42,7 @@ export class HuskBundleConfig {
     var shortDescription: string
     var maintainer: string
 
-    fn init(
-        active: bool = true,
-        identifier: string = "",
-        targets: List<string> = ["tar"],
-        icon: string = "",
-        categories: List<string> = ["Utility"],
-        shortDescription: string = "",
-        maintainer: string = "",
-    ) {
+    fn init(active: bool = true, identifier: string = "", targets: List<string> = ["tar"], icon: string = "", categories: List<string> = ["Utility"], shortDescription: string = "", maintainer: string = "") {
         self.active = active
         self.identifier = identifier
         self.targets = targets
@@ -68,10 +65,19 @@ export class HuskManifest {
         self.bundle = bundle
     }
 
-    /// Loads `[tool.husk]` (or top-level `[husk]`) from a `pace.toml` file.
+    /// Loads `[tool.husk]` (or top-level `[husk]`) from a `pace.toml` file
+    /// (falling back to the bundled copy next to the installed executable).
     static fn load(path: string = "pace.toml") -> Result<HuskManifest, string> {
-        let doc = toml.read(path)?
-        return _manifestFromToml(doc)
+        let resolved = resolveBundleFile(path)
+        let doc = toml.read(resolved)?
+        let manifest = _manifestFromToml(doc)?
+
+        if !manifest.window.icon.isEmpty {
+            let resolvedIcon = resolveBundleFile(manifest.window.icon)
+            manifest.window.icon = resolvedIcon
+        }
+
+        return ok(manifest)
     }
 
     /// Parses `[tool.husk]` (or top-level `[husk]`) from raw TOML text.
@@ -219,6 +225,7 @@ fn _manifestFromToml(doc: TomlValue) -> Result<HuskManifest, string> {
     let backgroundColor = _strOr(tbl, "backgroundColor", "")?
     let icon = _strOr(tbl, "icon", "")?
     let openExternalLinks = _boolOr(tbl, "openExternalLinks", true)?
+
     let cfg = HuskConfig(title, width, height, minWidth, minHeight, resizable, decorated, maximized, fullscreen, centered, devTools, userAgent, initScript, backgroundColor, icon, openExternalLinks)
 
     var buildCfg = HuskBuildConfig()
@@ -239,10 +246,12 @@ fn _manifestFromToml(doc: TomlValue) -> Result<HuskManifest, string> {
         let scheme = schemeRaw.toLower()
         let beforeDevCommand = _strOr(bt, "beforeDevCommand", "")?
         let beforeBuildCommand = _strOr(bt, "beforeBuildCommand", "")?
+
         buildCfg = HuskBuildConfig(devUrl, frontendDist, spaEntry, scheme, beforeDevCommand, beforeBuildCommand)
     }
 
     var bundleCfg = HuskBundleConfig()
+    bundleCfg.icon = icon
     let bundleVal = tbl.get("bundle")
 
     if bundleVal != null {
@@ -260,6 +269,7 @@ fn _manifestFromToml(doc: TomlValue) -> Result<HuskManifest, string> {
         let categories = _strListOr(bnt, "categories", ["Utility"])?
         let shortDescription = _strOr(bnt, "shortDescription", "")?
         let maintainer = _strOr(bnt, "maintainer", "")?
+
         bundleCfg = HuskBundleConfig(active, identifier, targets, bundleIcon, categories, shortDescription, maintainer)
     }
 

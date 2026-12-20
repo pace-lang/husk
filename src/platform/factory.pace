@@ -2,7 +2,6 @@
 
 import husk.config.config { HuskConfig }
 import husk.platform.backend { HuskBackend, HuskBackendCallbacks }
-@cfg(os = "linux")
 import husk.platform.linux.backend { createLinuxBackend }
 
 /// Creates the default OS WebView backend for the current target platform.

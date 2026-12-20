@@ -48,14 +48,28 @@ export fn finishSchemeResult(request: Ptr, res: Result<HuskAsset, string>) -> Un
                     let gbytes = g_bytes_new(b.asPtr(), b.len.toU64())
                     let stream = g_memory_input_stream_new_from_bytes(gbytes)
                     g_bytes_unref(gbytes)
-                    webkit_uri_scheme_request_finish(request, stream, b.len.toI64(), asset.mimeType.asCStr())
+
+                    webkit_uri_scheme_request_finish(
+                        request,
+                        stream,
+                        b.len.toI64(),
+                        asset.mimeType.asCStr()
+                    )
+
                     g_object_unref(stream)
                 } else {
                     let len = asset.content.byteLen
                     let gbytes = g_bytes_new(asset.content.asCStr().asPtr(), len.toU64())
                     let stream = g_memory_input_stream_new_from_bytes(gbytes)
                     g_bytes_unref(gbytes)
-                    webkit_uri_scheme_request_finish(request, stream, len.toI64(), asset.mimeType.asCStr())
+
+                    webkit_uri_scheme_request_finish(
+                        request,
+                        stream,
+                        len.toI64(),
+                        asset.mimeType.asCStr()
+                    )
+
                     g_object_unref(stream)
                 }
             }

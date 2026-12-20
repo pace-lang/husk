@@ -2,6 +2,12 @@
 
 import husk.config.config { HuskConfig }
 import husk.platform.backend { HuskBackend, HuskBackendCallbacks }
+import husk.platform.linux.desktop {
+    registerWaylandDesktopIcon,
+    resolveAbsIconPath,
+    slugifyAppId,
+}
+import husk.platform.linux.dialogs { applyFilters, runFileChooser }
 import husk.platform.linux.ffi {
     g_bytes_new,
     g_bytes_unref,
@@ -113,10 +119,12 @@ import husk.platform.linux.ffi {
     webkit_web_view_set_background_color,
     webkit_web_view_stop_loading,
 }
-import husk.platform.linux.desktop { registerWaylandDesktopIcon, resolveAbsIconPath, slugifyAppId }
-import husk.platform.linux.dialogs { applyFilters, runFileChooser }
 import husk.platform.linux.ipc { IPC_BOOTSTRAP_JS }
-import husk.platform.linux.scheme { extractQuery, finishSchemeError, finishSchemeResult }
+import husk.platform.linux.scheme {
+    extractQuery,
+    finishSchemeError,
+    finishSchemeResult,
+}
 import husk.protocol.asset { HuskAsset, HuskSchemeRequest }
 import husk.window.types { HuskFileFilter, HuskPosition, HuskSize }
 
@@ -448,7 +456,14 @@ export class LinuxWebKitBackend with HuskBackend {
     var _fullscreen: bool
     var _callbacks: HuskBackendCallbacks
 
-    fn init(window: Ptr, webView: Ptr, ucm: Ptr, devTools: bool, fullscreen: bool, callbacks: HuskBackendCallbacks) {
+    fn init(
+        window: Ptr,
+        webView: Ptr,
+        ucm: Ptr,
+        devTools: bool,
+        fullscreen: bool,
+        callbacks: HuskBackendCallbacks
+    ) {
         self._window = window
         self._webView = webView
         self._ucm = ucm
@@ -730,6 +745,7 @@ export class LinuxWebKitBackend with HuskBackend {
         let state = unsafe {
             gdk_window_get_state(gdkWin)
         }.toInt()
+
         // GDK_WINDOW_STATE_FULLSCREEN = 1 << 4 = 16
         return (state & 16) != 0
     }
@@ -866,7 +882,16 @@ export class LinuxWebKitBackend with HuskBackend {
         }
 
         unsafe {
-            webkit_web_view_evaluate_javascript(self._webView, js.asCStr(), js.byteLen.toI64(), Ptr.zero(), Ptr.zero(), Ptr.zero(), Ptr.zero(), Ptr.zero())
+            webkit_web_view_evaluate_javascript(
+                self._webView,
+                js.asCStr(),
+                js.byteLen.toI64(),
+                Ptr.zero(),
+                Ptr.zero(),
+                Ptr.zero(),
+                Ptr.zero(),
+                Ptr.zero()
+            )
         }
 
         return ok()
@@ -876,7 +901,14 @@ export class LinuxWebKitBackend with HuskBackend {
         if !self._closed && !self._ucm.isNull() && !js.isEmpty {
             unsafe {
                 // WEBKIT_USER_CONTENT_INJECT_TOP_FRAME (1), WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START (0)
-                let script = webkit_user_script_new(js.asCStr(), 1.toI32(), 0.toI32(), Ptr.zero(), Ptr.zero())
+                let script = webkit_user_script_new(
+                    js.asCStr(),
+                    1.toI32(),
+                    0.toI32(),
+                    Ptr.zero(),
+                    Ptr.zero()
+                )
+
                 webkit_user_content_manager_add_script(self._ucm, script)
                 webkit_user_script_unref(script)
             }
@@ -891,7 +923,14 @@ export class LinuxWebKitBackend with HuskBackend {
                 let ctx = webkit_web_view_get_context(self._webView)
 
                 if !ctx.isNull() {
-                    webkit_web_context_register_uri_scheme(ctx, key.asCStr(), _onUriSchemeRequest, Ptr.zero(), Ptr.zero())
+                    webkit_web_context_register_uri_scheme(
+                        ctx,
+                        key.asCStr(),
+                        _onUriSchemeRequest,
+                        Ptr.zero(),
+                        Ptr.zero()
+                    )
+
                     _lrt.registeredSchemes.add(key)
                 }
             }
@@ -912,7 +951,13 @@ export class LinuxWebKitBackend with HuskBackend {
         }
 
         let dialog = unsafe {
-            gtk_file_chooser_native_new(title.asCStr(), self._window, 0.toI32(), Ptr.zero(), Ptr.zero())
+            gtk_file_chooser_native_new(
+                title.asCStr(),
+                self._window,
+                0.toI32(),
+                Ptr.zero(),
+                Ptr.zero()
+            )
         }
 
         if dialog.isNull() {
@@ -1002,7 +1047,14 @@ export class LinuxWebKitBackend with HuskBackend {
         }
 
         unsafe {
-            let dialog = gtk_message_dialog_new(self._window, 3.toI32(), msgType.toI32(), 1.toI32(), "%s".asCStr(), message.asCStr())
+            let dialog = gtk_message_dialog_new(
+                self._window,
+                3.toI32(),
+                msgType.toI32(),
+                1.toI32(),
+                "%s".asCStr(),
+                message.asCStr()
+            )
 
             if !dialog.isNull() {
                 gtk_window_set_title(dialog, title.asCStr())
@@ -1018,7 +1070,14 @@ export class LinuxWebKitBackend with HuskBackend {
         }
 
         let resp = unsafe {
-            let dialog = gtk_message_dialog_new(self._window, 3.toI32(), 2.toI32(), 4.toI32(), "%s".asCStr(), message.asCStr())
+            let dialog = gtk_message_dialog_new(
+                self._window,
+                3.toI32(),
+                2.toI32(),
+                4.toI32(),
+                "%s".asCStr(),
+                message.asCStr()
+            )
 
             if dialog.isNull() {
                 return false
@@ -1185,29 +1244,81 @@ export fn createLinuxBackend(config: HuskConfig, callbacks: HuskBackendCallbacks
         }
 
         if !ucm.isNull() {
-            let _ = webkit_user_content_manager_register_script_message_handler(ucm, "husk".asCStr())
-            let bootScript = webkit_user_script_new(IPC_BOOTSTRAP_JS.asCStr(), 1.toI32(), 0.toI32(), Ptr.zero(), Ptr.zero())
+            let _ = webkit_user_content_manager_register_script_message_handler(
+                ucm,
+                "husk".asCStr()
+            )
+
+            let bootScript = webkit_user_script_new(
+                IPC_BOOTSTRAP_JS.asCStr(),
+                1.toI32(),
+                0.toI32(),
+                Ptr.zero(),
+                Ptr.zero()
+            )
+
             webkit_user_content_manager_add_script(ucm, bootScript)
             webkit_user_script_unref(bootScript)
 
             if !config.initScript.isEmpty {
-                let userScript = webkit_user_script_new(config.initScript.asCStr(), 1.toI32(), 0.toI32(), Ptr.zero(), Ptr.zero())
+                let userScript = webkit_user_script_new(
+                    config.initScript.asCStr(),
+                    1.toI32(),
+                    0.toI32(),
+                    Ptr.zero(),
+                    Ptr.zero()
+                )
+
                 webkit_user_content_manager_add_script(ucm, userScript)
                 webkit_user_script_unref(userScript)
             }
 
-            let _ = g_signal_connect_data(ucm, "script-message-received::husk".asCStr(), _onScriptMessage, Ptr.zero(), Ptr.zero(), 0.toI32())
+            let _ = g_signal_connect_data(
+                ucm,
+                "script-message-received::husk".asCStr(),
+                _onScriptMessage,
+                Ptr.zero(),
+                Ptr.zero(),
+                0.toI32()
+            )
         }
 
-        let _ = g_signal_connect_data(webView, "notify::title".asCStr(), _onTitleNotify, Ptr.zero(), Ptr.zero(), 0.toI32())
+        let _ = g_signal_connect_data(
+            webView,
+            "notify::title".asCStr(),
+            _onTitleNotify,
+            Ptr.zero(),
+            Ptr.zero(),
+            0.toI32()
+        )
+
         let ctxClosure = g_cclosure_new(_onContextMenu, Ptr.zero(), Ptr.zero())
 
         if !ctxClosure.isNull() {
-            let _ = g_signal_connect_closure(webView, "context-menu".asCStr(), ctxClosure, 0.toI32())
+            let _ = g_signal_connect_closure(
+                webView,
+                "context-menu".asCStr(),
+                ctxClosure,
+                0.toI32()
+            )
         }
 
-        let _ = g_signal_connect_object(webView, "decide-policy".asCStr(), _onDecidePolicy, webView, 0.toI32())
-        let _ = g_signal_connect_data(win, "destroy".asCStr(), _onWindowDestroy, Ptr.zero(), Ptr.zero(), 0.toI32())
+        let _ = g_signal_connect_object(
+            webView,
+            "decide-policy".asCStr(),
+            _onDecidePolicy,
+            webView,
+            0.toI32()
+        )
+
+        let _ = g_signal_connect_data(
+            win,
+            "destroy".asCStr(),
+            _onWindowDestroy,
+            Ptr.zero(),
+            Ptr.zero(),
+            0.toI32()
+        )
 
         gtk_container_add(win, webView)
         gtk_widget_show_all(win)

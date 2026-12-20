@@ -34,7 +34,13 @@ export fn applyFilters(dialog: Ptr, filters: List<HuskFileFilter>) -> Unit {
     }
 }
 
-export fn runFileChooser(window: Ptr, title: string, action: int, defaultName: string, filters: List<HuskFileFilter>) -> string? {
+export fn runFileChooser(
+    window: Ptr,
+    title: string,
+    action: int,
+    defaultName: string,
+    filters: List<HuskFileFilter>
+) -> string? {
     let dialog = unsafe {
         gtk_file_chooser_native_new(title.asCStr(), window, action.toI32(), Ptr.zero(), Ptr.zero())
     }

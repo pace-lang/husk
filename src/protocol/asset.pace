@@ -229,13 +229,17 @@ export fn readAssetFromDir(rootDir: string, reqPath: string, spaFallback: bool =
 
         if File.exists(indexPath) {
             fullPath = indexPath
-        } else if spaFallback {
-            fullPath = "${base}${entryRel}"
         } else {
-            return error("Asset path is a directory: ${rel}")
+            if spaFallback {
+                fullPath = "${base}${entryRel}"
+            } else {
+                return error("Asset path is a directory: ${rel}")
+            }
         }
-    } else if spaFallback && !File.exists(fullPath) && mimeTypeForPath(rel) == "application/octet-stream" {
-        fullPath = "${base}${entryRel}"
+    } else {
+        if spaFallback && !File.exists(fullPath) && mimeTypeForPath(rel) == "application/octet-stream" {
+            fullPath = "${base}${entryRel}"
+        }
     }
 
     let bytes = File.readBytes(fullPath)?
@@ -262,6 +266,22 @@ fn _dirNameOf(path: string) -> string {
     return s.slice(0, idx)
 }
 
+fn _baseNameOf(path: string) -> string {
+    var s = path.replace("\\", "/")
+
+    while s.endsWith("/") && s.len > 1 {
+        s = s.slice(0, s.len - 1)
+    }
+
+    let idx = s.lastIndexOf("/")
+
+    if idx < 0 {
+        return s
+    }
+
+    return s.slice(idx + 1, s.len)
+}
+
 fn _exeDir() -> string {
     let argv = process.args()
 
@@ -284,11 +304,21 @@ fn _exeDir() -> string {
     return ""
 }
 
+fn _exeName() -> string {
+    let argv = process.args()
+
+    if argv.len == 0 {
+        return ""
+    }
+
+    return _baseNameOf(argv[0])
+}
+
 /// Resolves the frontend asset directory for both local dev and bundled installs.
 ///
 /// Lookup order:
 /// 1. `HUSK_DIST_DIR` environment override (if set and exists)
-/// 2. `<exe_dir>/../share/<appName>/dist` (standard Linux `.deb` install layout)
+/// 2. `<exe_dir>/../share/<appName>/dist` (standard Linux `.deb` install layout; defaults `appName` to exe basename)
 /// 3. `<exe_dir>/dist` (portable `.tar.gz` / `AppImage` layout)
 /// 4. `frontendDist` as configured (local development fallback)
 export fn resolveBundleAssetDir(frontendDist: string, appName: string = "") -> string {
@@ -300,9 +330,15 @@ export fn resolveBundleAssetDir(frontendDist: string, appName: string = "") -> s
 
     let exeDir = _exeDir()
 
+    let targetName = if !appName.isEmpty {
+        appName
+    } else {
+        _exeName()
+    }
+
     if !exeDir.isEmpty {
-        if !appName.isEmpty {
-            let shareDist = "${exeDir}/../share/${appName}/dist"
+        if !targetName.isEmpty {
+            let shareDist = "${exeDir}/../share/${targetName}/dist"
 
             if Directory.exists(shareDist) {
                 return shareDist
@@ -317,4 +353,56 @@ export fn resolveBundleAssetDir(frontendDist: string, appName: string = "") -> s
     }
 
     return frontendDist
+}
+
+/// Resolves a bundled file (such as `pace.toml`) next to the installed executable or in cwd.
+///
+/// Lookup order:
+/// 1. `relPath` as given (local development / explicit path)
+/// 2. `<exe_dir>/../share/<appName>/<relPath>` (standard Linux `.deb` install layout)
+/// 3. `<exe_dir>/<relPath>` (portable `.tar.gz` / `AppImage` layout)
+export fn resolveBundleFile(relPath: string, appName: string = "") -> string {
+    if File.exists(relPath) {
+        return relPath
+    }
+
+    let exeDir = _exeDir()
+
+    let targetName = if !appName.isEmpty {
+        appName
+    } else {
+        _exeName()
+    }
+
+    if !exeDir.isEmpty {
+        if !targetName.isEmpty {
+            let shareFile = "${exeDir}/../share/${targetName}/${relPath}"
+
+            if File.exists(shareFile) {
+                return shareFile
+            }
+        }
+
+        let siblingFile = "${exeDir}/${relPath}"
+
+        if File.exists(siblingFile) {
+            return siblingFile
+        }
+
+        if !targetName.isEmpty {
+            let svgIcon = "${exeDir}/../share/icons/hicolor/scalable/apps/${targetName}.svg"
+
+            if relPath.toLower().endsWith(".svg") && File.exists(svgIcon) {
+                return svgIcon
+            }
+
+            let pngIcon = "${exeDir}/../share/icons/hicolor/256x256/apps/${targetName}.png"
+
+            if relPath.toLower().endsWith(".png") && File.exists(pngIcon) {
+                return pngIcon
+            }
+        }
+    }
+
+    return relPath
 }

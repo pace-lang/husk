@@ -22,7 +22,10 @@ export extension HuskSchemeExt on Husk {
     }
 
     /// Registers a custom URI scheme served by `handler(request)`, exposing `scheme`, `path`, `query`, and `uri`.
-    fn registerSchemeRequest(scheme: string, handler: (HuskSchemeRequest) -> Result<HuskAsset, string>) -> Husk {
+    fn registerSchemeRequest(
+        scheme: string,
+        handler: (HuskSchemeRequest) -> Result<HuskAsset, string>
+    ) -> Husk {
         if self.isClosed() {
             return self
         }

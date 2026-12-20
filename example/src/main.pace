@@ -1,7 +1,7 @@
 /// Paceman — desktop API client powered by Husk, SQLite, and std.http.
 
-import paceman.store { PacemanStore }
 import husk
+import paceman.store { PacemanStore }
 import std.env as env
 import std.http as http
 import std.io { File }
@@ -186,19 +186,69 @@ actor HttpWorker {
                 var histId = 0
                 let bgStoreOpt = _getWorkerStore(self.dbPath)
                 if bgStoreOpt != null {
-                    histId = bgStoreOpt!.recordHistory(method, url, res.status, res.statusText, durationMs, sizeBytes, reqHeadersJson, body, resHeadersJson, res.body, "") catch => 0
+                    histId = bgStoreOpt!.recordHistory(
+                        method,
+                        url,
+                        res.status,
+                        res.statusText,
+                        durationMs,
+                        sizeBytes,
+                        reqHeadersJson,
+                        body,
+                        resHeadersJson,
+                        res.body,
+                        ""
+                    ) catch => 0
                 }
-                reply.emit("request:completed", json.encode(JsonValue.ofObject({"id": JsonValue.ofInt(histId), "method": JsonValue.ofString(method), "url": JsonValue.ofString(url), "status": JsonValue.ofInt(res.status), "durationMs": JsonValue.ofInt(durationMs)})))
-                JsonValue.ofObject({"ok": JsonValue.ofBool(true), "historyId": JsonValue.ofInt(histId), "status": JsonValue.ofInt(res.status), "statusText": JsonValue.ofString(res.statusText), "durationMs": JsonValue.ofInt(durationMs), "sizeBytes": JsonValue.ofInt(sizeBytes), "headers": resHeadersVal, "body": JsonValue.ofString(res.body), "error": JsonValue.ofString("")})
+                reply.emit("request:completed", json.encode(JsonValue.ofObject({
+                    "id": JsonValue.ofInt(histId),
+                    "method": JsonValue.ofString(method),
+                    "url": JsonValue.ofString(url),
+                    "status": JsonValue.ofInt(res.status),
+                    "durationMs": JsonValue.ofInt(durationMs)
+                })))
+                JsonValue.ofObject({
+                    "ok": JsonValue.ofBool(true),
+                    "historyId": JsonValue.ofInt(histId),
+                    "status": JsonValue.ofInt(res.status),
+                    "statusText": JsonValue.ofString(res.statusText),
+                    "durationMs": JsonValue.ofInt(durationMs),
+                    "sizeBytes": JsonValue.ofInt(sizeBytes),
+                    "headers": resHeadersVal,
+                    "body": JsonValue.ofString(res.body),
+                    "error": JsonValue.ofString("")
+                })
             }
             error(errMsg) => {
                 let durationMs = time.elapsed(startMs)
                 var histId = 0
                 let bgStoreOpt = _getWorkerStore(self.dbPath)
                 if bgStoreOpt != null {
-                    histId = bgStoreOpt!.recordHistory(method, url, 0, "Error", durationMs, 0, reqHeadersJson, body, "{}", "", errMsg) catch => 0
+                    histId = bgStoreOpt!.recordHistory(
+                        method,
+                        url,
+                        0,
+                        "Error",
+                        durationMs,
+                        0,
+                        reqHeadersJson,
+                        body,
+                        "{}",
+                        "",
+                        errMsg
+                    ) catch => 0
                 }
-                JsonValue.ofObject({"ok": JsonValue.ofBool(false), "historyId": JsonValue.ofInt(histId), "status": JsonValue.ofInt(0), "statusText": JsonValue.ofString("Network Error"), "durationMs": JsonValue.ofInt(durationMs), "sizeBytes": JsonValue.ofInt(0), "headers": JsonValue.ofObject({}), "body": JsonValue.ofString(""), "error": JsonValue.ofString(errMsg)})
+                JsonValue.ofObject({
+                    "ok": JsonValue.ofBool(false),
+                    "historyId": JsonValue.ofInt(histId),
+                    "status": JsonValue.ofInt(0),
+                    "statusText": JsonValue.ofString("Network Error"),
+                    "durationMs": JsonValue.ofInt(durationMs),
+                    "sizeBytes": JsonValue.ofInt(0),
+                    "headers": JsonValue.ofObject({}),
+                    "body": JsonValue.ofString(""),
+                    "error": JsonValue.ofString(errMsg)
+                })
             }
         }
 
@@ -218,7 +268,9 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker) -> Unit {
         let collections = store.listCollections()?
         let requests = store.listRequests()?
 
-        return ok(JsonValue.ofObject({"collections": JsonValue.ofArray(collections), "requests": JsonValue.ofArray(requests)}))
+        return ok(JsonValue.ofObject(
+            {"collections": JsonValue.ofArray(collections), "requests": JsonValue.ofArray(requests)}
+        ))
     })
 
     let _ = p.bindJson("collection_create", (params: JsonValue) -> Result<JsonValue, string> => {
@@ -243,7 +295,16 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker) -> Unit {
         let headersVal = obj.get("headers") ?? JsonValue.ofArray([])
         let paramsVal = obj.get("params") ?? JsonValue.ofArray([])
 
-        return store.saveRequest(id, collectionId, name, method, url, json.encode(headersVal), json.encode(paramsVal), body)
+        return store.saveRequest(
+            id,
+            collectionId,
+            name,
+            method,
+            url,
+            json.encode(headersVal),
+            json.encode(paramsVal),
+            body
+        )
     })
 
     let _ = p.bindJson("request_delete", (params: JsonValue) -> Result<JsonValue, string> => {
@@ -289,7 +350,12 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker) -> Unit {
 
     let _ = p.bindJson("export_requests", (_params: JsonValue) -> Result<JsonValue, string> => {
         let filters = [HuskFileFilter("JSON Files", ["*.json"])]
-        let pathOpt = p.saveFileDialogWithFilters("Export Paceman Requests", "paceman-requests.json", filters)
+
+        let pathOpt = p.saveFileDialogWithFilters(
+            "Export Paceman Requests",
+            "paceman-requests.json",
+            filters
+        )
 
         if pathOpt == null {
             return ok(JsonValue.ofObject({"cancelled": JsonValue.ofBool(true)}))
@@ -297,10 +363,20 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker) -> Unit {
 
         let collections = store.listCollections()?
         let requests = store.listRequests()?
-        let exportDoc = JsonValue.ofObject({"version": JsonValue.ofInt(1), "collections": JsonValue.ofArray(collections), "requests": JsonValue.ofArray(requests)})
+
+        let exportDoc = JsonValue.ofObject({
+            "version": JsonValue.ofInt(1),
+            "collections": JsonValue.ofArray(collections),
+            "requests": JsonValue.ofArray(requests)
+        })
 
         File.writeText(pathOpt!, json.encodePretty(exportDoc))?
-        return ok(JsonValue.ofObject({"cancelled": JsonValue.ofBool(false), "path": JsonValue.ofString(pathOpt!)}))
+
+        return ok(
+            JsonValue.ofObject(
+                {"cancelled": JsonValue.ofBool(false), "path": JsonValue.ofString(pathOpt!)}
+            )
+        )
     })
 
     let _ = p.bindJson("import_requests", (_params: JsonValue) -> Result<JsonValue, string> => {
@@ -313,7 +389,14 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker) -> Unit {
 
         let raw = File.readText(pathOpt!)?
         let doc = json.parseObject(raw)?
-        return ok(JsonValue.ofObject({"cancelled": JsonValue.ofBool(false), "path": JsonValue.ofString(pathOpt!), "data": doc}))
+
+        return ok(JsonValue.ofObject(
+            {
+                "cancelled": JsonValue.ofBool(false),
+                "path": JsonValue.ofString(pathOpt!),
+                "data": doc
+            }
+        ))
     })
 
     let _ = p.bindString("clipboard_copy", (text: string) -> string => {
@@ -355,7 +438,15 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker) -> Unit {
                                     } else {
                                         if action == "close" {
                                             p.terminate()
-                                            return ok(JsonValue.ofObject({"action": JsonValue.ofString(action), "maximized": JsonValue.ofBool(false)}))
+
+                                            return ok(
+                                                JsonValue.ofObject(
+                                                    {
+                                                        "action": JsonValue.ofString(action),
+                                                        "maximized": JsonValue.ofBool(false)
+                                                    }
+                                                )
+                                            )
                                         }
                                     }
                                 }
@@ -366,7 +457,9 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker) -> Unit {
             }
         }
 
-        return ok(JsonValue.ofObject({"action": JsonValue.ofString(action), "maximized": JsonValue.ofBool(p.isMaximized())}))
+        return ok(JsonValue.ofObject(
+            {"action": JsonValue.ofString(action), "maximized": JsonValue.ofBool(p.isMaximized())}
+        ))
     })
 
     let _ = p.bindJson("open_external", (params: JsonValue) -> Result<JsonValue, string> => {

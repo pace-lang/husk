@@ -62,6 +62,12 @@ export fn resolveAbsIconPath(iconPath: string) -> string {
 }
 
 export fn registerWaylandDesktopIcon(appId: string, title: string, iconPath: string) -> Unit {
+    // Do not shadow a system-installed desktop entry (e.g. from a .deb package)
+    // with a `NoDisplay=true` override in ~/.local/share/applications/.
+    if File.exists("/usr/share/applications/${appId}.desktop") || File.exists("/usr/local/share/applications/${appId}.desktop") {
+        return
+    }
+
     let absIcon = resolveAbsIconPath(iconPath)
 
     if absIcon.isEmpty || !File.exists(absIcon) {

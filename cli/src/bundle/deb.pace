@@ -1,0 +1,90 @@
+/// Debian `.deb` bundler for Linux Husk apps (requires `dpkg-deb`).
+
+import husk
+import pace_husk.bundle.meta { PackageMeta, desktopEntryContent, iconExtension }
+import pace_husk.util { shellEscape }
+import std.io { Directory, File }
+import std.process as process
+
+export fn bundleDeb(meta: PackageMeta, manifest: HuskManifest, binPath: string, arch: string) -> int {
+    if process.which("dpkg-deb") == null {
+        println("[husk] Warning: 'dpkg-deb' not found; skipping .deb bundle")
+        return 1
+    }
+
+    let debName = "${meta.name}_${meta.version}_${arch}"
+    let rootDir = "build/bundle/deb/${debName}"
+    let outFile = "build/bundle/${debName}.deb"
+    let iconPath = manifest.bundle.icon
+    let ext = iconExtension(iconPath)
+    let iconDir = if ext == "svg" {
+        "${rootDir}/usr/share/icons/hicolor/scalable/apps"
+    } else {
+        "${rootDir}/usr/share/icons/hicolor/256x256/apps"
+    }
+
+    let _ = process.exec("rm -rf ${shellEscape(rootDir)}")
+
+    let mkCmd = "mkdir -p ${shellEscape("${rootDir}/DEBIAN")} ${shellEscape("${rootDir}/usr/bin")} ${shellEscape("${rootDir}/usr/share/${meta.name}")} ${shellEscape("${rootDir}/usr/share/applications")} ${shellEscape(iconDir)}"
+    let mkCode = process.exec(mkCmd) catch => 1
+
+    if mkCode != 0 {
+        println("[husk] Error: failed to create .deb staging directories")
+        return 1
+    }
+
+    let copyBin = process.exec("cp ${shellEscape(binPath)} ${shellEscape("${rootDir}/usr/bin/${meta.name}")} && chmod 755 ${shellEscape("${rootDir}/usr/bin/${meta.name}")}") catch => 1
+
+    if copyBin != 0 {
+        println("[husk] Error: failed to copy binary into .deb staging dir")
+        return 1
+    }
+
+    let distDir = manifest.build.frontendDist
+
+    if !distDir.isEmpty && Directory.exists(distDir) {
+        let copyDist = process.exec("cp -r ${shellEscape(distDir)} ${shellEscape("${rootDir}/usr/share/${meta.name}/dist")}") catch => 1
+
+        if copyDist != 0 {
+            println("[husk] Error: failed to copy frontendDist '${distDir}' into .deb staging dir")
+            return 1
+        }
+    }
+
+    if File.exists("pace.toml") {
+        let _ = process.exec("cp pace.toml ${shellEscape("${rootDir}/usr/share/${meta.name}/pace.toml")}")
+    }
+
+    if !iconPath.isEmpty && File.exists(iconPath) {
+        let _ = process.exec("cp ${shellEscape(iconPath)} ${shellEscape("${iconDir}/${meta.name}.${ext}")}")
+    }
+
+    let desktop = desktopEntryContent(meta.name, manifest.window.title, meta.name, manifest.bundle.categories)
+    let _ = File.writeText("${rootDir}/usr/share/applications/${meta.name}.desktop", desktop)
+
+    let maintainer = if manifest.bundle.maintainer.isEmpty {
+        "Husk App Maintainer <maintainer@localhost>"
+    } else {
+        manifest.bundle.maintainer
+    }
+
+    let desc = if manifest.bundle.shortDescription.isEmpty {
+        manifest.window.title
+    } else {
+        manifest.bundle.shortDescription
+    }
+
+    let debPkg = meta.name.replace("_", "-")
+    let control = "Package: ${debPkg}\nVersion: ${meta.version}\nSection: utils\nPriority: optional\nArchitecture: ${arch}\nDepends: libwebkit2gtk-4.1-0, libgtk-3-0\nMaintainer: ${maintainer}\nDescription: ${desc}\n"
+    let _ = File.writeText("${rootDir}/DEBIAN/control", control)
+
+    let code = process.exec("dpkg-deb --root-owner-group --build ${shellEscape(rootDir)} ${shellEscape(outFile)}") catch => 1
+
+    if code != 0 {
+        println("[husk] Error: dpkg-deb failed with exit code ${code}")
+        return code
+    }
+
+    println("[husk] Created ${outFile}")
+    return 0
+}
