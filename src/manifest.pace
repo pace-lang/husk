@@ -54,34 +54,52 @@ fn _tblGet(tbl: Map<string, TomlValue>, key: string) -> TomlValue? {
     return tbl.get(key)
 }
 
-fn _strOr(tbl: Map<string, TomlValue>, key: string, fallback: string) -> string {
+fn _strOr(tbl: Map<string, TomlValue>, key: string, fallback: string) -> Result<string, string> {
     let v = _tblGet(tbl, key)
 
     if v != null {
-        return v!.asString() ?? fallback
+        let s = v!.asString()
+
+        if s == null {
+            return error("Expected string for '${key}' in husk manifest")
+        }
+
+        return ok(s!)
     }
 
-    return fallback
+    return ok(fallback)
 }
 
-fn _intOr(tbl: Map<string, TomlValue>, key: string, fallback: int) -> int {
+fn _intOr(tbl: Map<string, TomlValue>, key: string, fallback: int) -> Result<int, string> {
     let v = _tblGet(tbl, key)
 
     if v != null {
-        return v!.asInt() ?? fallback
+        let n = v!.asInt()
+
+        if n == null {
+            return error("Expected integer for '${key}' in husk manifest")
+        }
+
+        return ok(n!)
     }
 
-    return fallback
+    return ok(fallback)
 }
 
-fn _boolOr(tbl: Map<string, TomlValue>, key: string, fallback: bool) -> bool {
+fn _boolOr(tbl: Map<string, TomlValue>, key: string, fallback: bool) -> Result<bool, string> {
     let v = _tblGet(tbl, key)
 
     if v != null {
-        return v!.asBool() ?? fallback
+        let b = v!.asBool()
+
+        if b == null {
+            return error("Expected boolean for '${key}' in husk manifest")
+        }
+
+        return ok(b!)
     }
 
-    return fallback
+    return ok(fallback)
 }
 
 fn _resolveHuskSection(root: Map<string, TomlValue>) -> Map<string, TomlValue>? {
@@ -126,7 +144,23 @@ fn _manifestFromToml(doc: TomlValue) -> Result<HuskManifest, string> {
     }
 
     let tbl = huskOpt!
-    let cfg = HuskConfig(_strOr(tbl, "title", "Husk App"), _intOr(tbl, "width", 1024), _intOr(tbl, "height", 768), _intOr(tbl, "minWidth", 0), _intOr(tbl, "minHeight", 0), _boolOr(tbl, "resizable", true), _boolOr(tbl, "decorated", true), _boolOr(tbl, "maximized", false), _boolOr(tbl, "fullscreen", false), _boolOr(tbl, "centered", false), _boolOr(tbl, "devTools", false), _strOr(tbl, "userAgent", ""), _strOr(tbl, "initScript", ""), _strOr(tbl, "backgroundColor", ""), _strOr(tbl, "icon", ""), _boolOr(tbl, "openExternalLinks", true))
+    let title = _strOr(tbl, "title", "Husk App")?
+    let width = _intOr(tbl, "width", 1024)?
+    let height = _intOr(tbl, "height", 768)?
+    let minWidth = _intOr(tbl, "minWidth", 0)?
+    let minHeight = _intOr(tbl, "minHeight", 0)?
+    let resizable = _boolOr(tbl, "resizable", true)?
+    let decorated = _boolOr(tbl, "decorated", true)?
+    let maximized = _boolOr(tbl, "maximized", false)?
+    let fullscreen = _boolOr(tbl, "fullscreen", false)?
+    let centered = _boolOr(tbl, "centered", false)?
+    let devTools = _boolOr(tbl, "devTools", false)?
+    let userAgent = _strOr(tbl, "userAgent", "")?
+    let initScript = _strOr(tbl, "initScript", "")?
+    let backgroundColor = _strOr(tbl, "backgroundColor", "")?
+    let icon = _strOr(tbl, "icon", "")?
+    let openExternalLinks = _boolOr(tbl, "openExternalLinks", true)?
+    let cfg = HuskConfig(title, width, height, minWidth, minHeight, resizable, decorated, maximized, fullscreen, centered, devTools, userAgent, initScript, backgroundColor, icon, openExternalLinks)
 
     var buildCfg = HuskBuildConfig()
     let buildVal = tbl.get("build")
@@ -134,10 +168,19 @@ fn _manifestFromToml(doc: TomlValue) -> Result<HuskManifest, string> {
     if buildVal != null {
         let buildTblOpt = buildVal!.asTable()
 
-        if buildTblOpt != null {
-            let bt = buildTblOpt!
-            buildCfg = HuskBuildConfig(_strOr(bt, "devUrl", ""), _strOr(bt, "frontendDist", "dist"), _strOr(bt, "spaEntry", "index.html"), _strOr(bt, "scheme", "app"), _strOr(bt, "beforeDevCommand", ""), _strOr(bt, "beforeBuildCommand", ""))
+        if buildTblOpt == null {
+            return error("Expected table for 'build' in husk manifest")
         }
+
+        let bt = buildTblOpt!
+        let devUrl = _strOr(bt, "devUrl", "")?
+        let frontendDist = _strOr(bt, "frontendDist", "dist")?
+        let spaEntry = _strOr(bt, "spaEntry", "index.html")?
+        let schemeRaw = _strOr(bt, "scheme", "app")?
+        let scheme = schemeRaw.toLower()
+        let beforeDevCommand = _strOr(bt, "beforeDevCommand", "")?
+        let beforeBuildCommand = _strOr(bt, "beforeBuildCommand", "")?
+        buildCfg = HuskBuildConfig(devUrl, frontendDist, spaEntry, scheme, beforeDevCommand, beforeBuildCommand)
     }
 
     return ok(HuskManifest(cfg, buildCfg))

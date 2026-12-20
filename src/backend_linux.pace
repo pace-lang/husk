@@ -13,6 +13,7 @@ import husk.ffi {
     g_free_cstr,
     g_idle_add,
     g_malloc,
+    g_malloc0,
     g_memory_input_stream_new_from_bytes,
     g_mutex_init,
     g_mutex_lock,
@@ -112,7 +113,7 @@ import husk.ffi {
 }
 import husk.types { HuskFileFilter, HuskPosition, HuskSize }
 import std.env as env
-import std.io { File }
+import std.io { Directory, File }
 
 fn _slugifyAppId(title: string) -> string {
     let lower = title.trim().toLower()
@@ -122,14 +123,16 @@ fn _slugifyAppId(title: string) -> string {
 
     while i < lower.byteLen {
         let b = lower.byteAt(i)
-        let isAlnum = (b >= 97 && b <= 122) || (b >= 48 && b <= 57)
+        let isAlnum = b >= 97 && b <= 122 || b >= 48 && b <= 57
 
         if isAlnum {
             out = "${out}${lower.sliceBytes(i, i + 1)}"
             prevDash = false
-        } else if !prevDash {
-            out = "${out}-"
-            prevDash = true
+        } else {
+            if !prevDash {
+                out = "${out}-"
+                prevDash = true
+            }
         }
 
         i = i + 1
@@ -183,8 +186,16 @@ fn _registerWaylandDesktopIcon(appId: string, title: string, iconPath: string) -
         return
     }
 
-    let desktopPath = "${homeOpt!}/.local/share/applications/${appId}.desktop"
-    let content = "[Desktop Entry]\nType=Application\nName=${title}\nIcon=${absIcon}\nStartupWMClass=${appId}\nNoDisplay=true\nTerminal=false\n"
+    let appsDir = "${homeOpt!}/.local/share/applications"
+
+    if !Directory.exists(appsDir) {
+        let _ = Directory.makeAll(appsDir)
+    }
+
+    let safeTitle = title.replace("\r", " ").replace("\n", " ")
+    let safeIcon = absIcon.replace("\r", "").replace("\n", "")
+    let desktopPath = "${appsDir}/${appId}.desktop"
+    let content = "[Desktop Entry]\nType=Application\nName=${safeTitle}\nIcon=${safeIcon}\nStartupWMClass=${appId}\nNoDisplay=true\nTerminal=false\n"
 
     if File.exists(desktopPath) {
         let existing = File.readText(desktopPath) catch => ""
@@ -595,32 +606,27 @@ fn _onScriptMessage(ucm: Ptr, jsResult: Ptr, _userData: Ptr) -> Unit {
 
 fn _onIdleFlush(_data: Ptr) -> c_int {
     let m = _lrt.idleMutex
+    var pending: List<() -> Unit> = []
 
-    while true {
-        var taskOpt: (() -> Unit)? = null
-
-        unsafe {
-            if !m.isNull() {
-                g_mutex_lock(m)
-            }
+    unsafe {
+        if !m.isNull() {
+            g_mutex_lock(m)
         }
+    }
 
-        if _lrt.idleTasks.len > 0 {
-            taskOpt = _lrt.idleTasks.removeAt(0)
-        }
+    if _lrt.idleTasks.len > 0 {
+        pending = _lrt.idleTasks
+        _lrt.idleTasks = []
+    }
 
-        unsafe {
-            if !m.isNull() {
-                g_mutex_unlock(m)
-            }
+    unsafe {
+        if !m.isNull() {
+            g_mutex_unlock(m)
         }
+    }
 
-        if taskOpt != null {
-            let task = taskOpt!
-            task()
-        } else {
-            break
-        }
+    for task in pending {
+        task()
     }
 
     return 0.toI32()
@@ -705,7 +711,21 @@ export class LinuxWebKitBackend with HuskBackend {
     fn setMinSize(width: int, height: int) -> Unit {
         if !self._closed && !self._window.isNull() {
             unsafe {
-                gtk_widget_set_size_request(self._window, width.toI32(), height.toI32())
+                let geom = g_malloc0(64.toU64())
+
+                if !geom.isNull() {
+                    let i32Ptr = Ptr<i32>.cast(geom)
+
+                    if width > 0 && height > 0 {
+                        i32Ptr.offset(0).write(width.toI32())
+                        i32Ptr.offset(1).write(height.toI32())
+                        gtk_window_set_geometry_hints(self._window, Ptr.zero(), geom, 2.toI32())
+                    } else {
+                        gtk_window_set_geometry_hints(self._window, Ptr.zero(), geom, 0.toI32())
+                    }
+
+                    g_free(geom)
+                }
             }
         }
     }
@@ -713,13 +733,19 @@ export class LinuxWebKitBackend with HuskBackend {
     fn setMaxSize(width: int, height: int) -> Unit {
         if !self._closed && !self._window.isNull() {
             unsafe {
-                let geom = g_malloc(64.toU64())
+                let geom = g_malloc0(64.toU64())
 
                 if !geom.isNull() {
                     let i32Ptr = Ptr<i32>.cast(geom)
-                    i32Ptr.offset(2).write(width.toI32())
-                    i32Ptr.offset(3).write(height.toI32())
-                    gtk_window_set_geometry_hints(self._window, Ptr.zero(), geom, 4.toI32())
+
+                    if width > 0 && height > 0 {
+                        i32Ptr.offset(2).write(width.toI32())
+                        i32Ptr.offset(3).write(height.toI32())
+                        gtk_window_set_geometry_hints(self._window, Ptr.zero(), geom, 4.toI32())
+                    } else {
+                        gtk_window_set_geometry_hints(self._window, Ptr.zero(), geom, 0.toI32())
+                    }
+
                     g_free(geom)
                 }
             }
@@ -766,7 +792,11 @@ export class LinuxWebKitBackend with HuskBackend {
 
     fn setResizable(resizable: bool) -> Unit {
         if !self._closed && !self._window.isNull() {
-            let flag = if resizable { 1 } else { 0 }
+            let flag = if resizable {
+                1
+            } else {
+                0
+            }
 
             unsafe {
                 gtk_window_set_resizable(self._window, flag.toI32())
@@ -776,7 +806,11 @@ export class LinuxWebKitBackend with HuskBackend {
 
     fn setDecorated(decorated: bool) -> Unit {
         if !self._closed && !self._window.isNull() {
-            let flag = if decorated { 1 } else { 0 }
+            let flag = if decorated {
+                1
+            } else {
+                0
+            }
 
             unsafe {
                 gtk_window_set_decorated(self._window, flag.toI32())
@@ -1019,7 +1053,8 @@ export class LinuxWebKitBackend with HuskBackend {
     fn addInitScript(js: string) -> Unit {
         if !self._closed && !self._ucm.isNull() && !js.isEmpty {
             unsafe {
-                let script = webkit_user_script_new(js.asCStr(), 0.toI32(), 0.toI32(), Ptr.zero(), Ptr.zero())
+                // WEBKIT_USER_CONTENT_INJECT_TOP_FRAME (1), WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START (0)
+                let script = webkit_user_script_new(js.asCStr(), 1.toI32(), 0.toI32(), Ptr.zero(), Ptr.zero())
                 webkit_user_content_manager_add_script(self._ucm, script)
                 webkit_user_script_unref(script)
             }
@@ -1027,13 +1062,15 @@ export class LinuxWebKitBackend with HuskBackend {
     }
 
     fn registerScheme(scheme: string) -> Unit {
-        if !self._closed && !self._webView.isNull() && !_lrt.registeredSchemes.contains(scheme) {
+        let key = scheme.toLower()
+
+        if !self._closed && !self._webView.isNull() && !_lrt.registeredSchemes.contains(key) {
             unsafe {
                 let ctx = webkit_web_view_get_context(self._webView)
 
                 if !ctx.isNull() {
-                    webkit_web_context_register_uri_scheme(ctx, scheme.asCStr(), _onUriSchemeRequest, Ptr.zero(), Ptr.zero())
-                    _lrt.registeredSchemes.add(scheme)
+                    webkit_web_context_register_uri_scheme(ctx, key.asCStr(), _onUriSchemeRequest, Ptr.zero(), Ptr.zero())
+                    _lrt.registeredSchemes.add(key)
                 }
             }
         }
@@ -1081,6 +1118,7 @@ export class LinuxWebKitBackend with HuskBackend {
                 let count = unsafe {
                     g_slist_length(listHead)
                 }.toInt()
+
                 var i = 0
 
                 while i < count {
@@ -1133,10 +1171,12 @@ export class LinuxWebKitBackend with HuskBackend {
 
         let msgType = if kind == "warning" {
             1
-        } else if kind == "error" {
-            3
         } else {
-            0
+            if kind == "error" {
+                3
+            } else {
+                0
+            }
         }
 
         unsafe {
@@ -1282,10 +1322,20 @@ export fn createLinuxBackend(config: HuskConfig, callbacks: HuskBackendCallbacks
             gtk_widget_set_size_request(win, config.minWidth.toI32(), config.minHeight.toI32())
         }
 
-        let resFlag = if config.resizable { 1 } else { 0 }
+        let resFlag = if config.resizable {
+            1
+        } else {
+            0
+        }
+
         gtk_window_set_resizable(win, resFlag.toI32())
 
-        let decFlag = if config.decorated { 1 } else { 0 }
+        let decFlag = if config.decorated {
+            1
+        } else {
+            0
+        }
+
         gtk_window_set_decorated(win, decFlag.toI32())
 
         if config.centered {
@@ -1299,7 +1349,12 @@ export fn createLinuxBackend(config: HuskConfig, callbacks: HuskBackendCallbacks
         let settings = webkit_web_view_get_settings(webView)
 
         if !settings.isNull() {
-            let dtFlag = if config.devTools { 1 } else { 0 }
+            let dtFlag = if config.devTools {
+                1
+            } else {
+                0
+            }
+
             webkit_settings_set_enable_developer_extras(settings, dtFlag.toI32())
 
             if !config.userAgent.isEmpty {
@@ -1309,12 +1364,12 @@ export fn createLinuxBackend(config: HuskConfig, callbacks: HuskBackendCallbacks
 
         if !ucm.isNull() {
             let _ = webkit_user_content_manager_register_script_message_handler(ucm, "husk".asCStr())
-            let bootScript = webkit_user_script_new(_IPC_BOOTSTRAP_JS.asCStr(), 0.toI32(), 0.toI32(), Ptr.zero(), Ptr.zero())
+            let bootScript = webkit_user_script_new(_IPC_BOOTSTRAP_JS.asCStr(), 1.toI32(), 0.toI32(), Ptr.zero(), Ptr.zero())
             webkit_user_content_manager_add_script(ucm, bootScript)
             webkit_user_script_unref(bootScript)
 
             if !config.initScript.isEmpty {
-                let userScript = webkit_user_script_new(config.initScript.asCStr(), 0.toI32(), 0.toI32(), Ptr.zero(), Ptr.zero())
+                let userScript = webkit_user_script_new(config.initScript.asCStr(), 1.toI32(), 0.toI32(), Ptr.zero(), Ptr.zero())
                 webkit_user_content_manager_add_script(ucm, userScript)
                 webkit_user_script_unref(userScript)
             }

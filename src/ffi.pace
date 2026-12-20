@@ -74,6 +74,7 @@ export extern "C" {
     @cname("g_free")
     fn g_free_cstr(mem: CStr) -> Unit
     fn g_malloc(nBytes: u64) -> Ptr
+    fn g_malloc0(nBytes: u64) -> Ptr
     fn gdk_rgba_parse(rgba: Ptr, spec: CStr) -> c_int
     // WebKitGTK WebView, Navigation & Settings
     fn webkit_web_view_new() -> Ptr

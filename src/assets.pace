@@ -1,6 +1,6 @@
 /// In-memory asset representation and MIME type helpers for custom URI schemes.
 
-import std.io { File }
+import std.io { Directory, File }
 import std.url as url
 
 /// An in-memory asset (text or binary `Bytes`) returned by a custom URI scheme handler.
@@ -222,7 +222,17 @@ export fn readAssetFromDir(rootDir: string, reqPath: string, spaFallback: bool =
 
     var fullPath = "${base}${rel}"
 
-    if spaFallback && !File.exists(fullPath) && mimeTypeForPath(rel) == "application/octet-stream" {
+    if Directory.exists(fullPath) {
+        let indexPath = "${fullPath}/index.html"
+
+        if File.exists(indexPath) {
+            fullPath = indexPath
+        } else if spaFallback {
+            fullPath = "${base}${entryRel}"
+        } else {
+            return error("Asset path is a directory: ${rel}")
+        }
+    } else if spaFallback && !File.exists(fullPath) && mimeTypeForPath(rel) == "application/octet-stream" {
         fullPath = "${base}${entryRel}"
     }
 

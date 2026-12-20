@@ -13,6 +13,15 @@ fn _installJsBindingShim(p: Husk, name: string) -> Unit {
     }
 }
 
+fn _uninstallJsBindingShim(p: Husk, name: string) -> Unit {
+    if !p.isClosed() {
+        let nameLit = json.encode(name)
+        let js = "try { delete window[${nameLit}]; } catch (_) {}"
+        p._backend.addInitScript(js)
+        let _ = p._backend.eval(js)
+    }
+}
+
 fn _decodeStringArg(argsJson: string) -> string {
     match json.parse(argsJson) {
         ok(val) => {
@@ -65,27 +74,17 @@ export extension HuskIpcExt on Husk {
 
     /// Binds a `Result`-returning Pace handler under `name`; `Err(msg)` rejects the JS `Promise`.
     fn bindResult(name: string, handler: (string) -> Result<string, string>) -> Husk {
-        let alreadyBound = self._handlers.containsKey(name) || self._asyncHandlers.containsKey(name)
         let _ = self._asyncHandlers.remove(name)
         self._handlers[name] = handler
-
-        if !alreadyBound {
-            _installJsBindingShim(self, name)
-        }
-
+        _installJsBindingShim(self, name)
         return self
     }
 
     /// Binds a non-blocking handler under `name` that resolves/rejects via `HuskReply` from any thread or actor.
     fn bindAsync(name: string, handler: (string, HuskReply) -> Unit) -> Husk {
-        let alreadyBound = self._handlers.containsKey(name) || self._asyncHandlers.containsKey(name)
         let _ = self._handlers.remove(name)
         self._asyncHandlers[name] = handler
-
-        if !alreadyBound {
-            _installJsBindingShim(self, name)
-        }
-
+        _installJsBindingShim(self, name)
         return self
     }
 
@@ -99,16 +98,11 @@ export extension HuskIpcExt on Husk {
         })
     }
 
-    /// Removes a previously bound JS handler and deletes `window.<name>` on the active page.
+    /// Removes a previously bound JS handler and prevents `window.<name>` from reappearing on reload/navigation.
     fn unbind(name: string) -> Husk {
         let _ = self._handlers.remove(name)
         let _ = self._asyncHandlers.remove(name)
-
-        if !self.isClosed() {
-            let nameLit = json.encode(name)
-            let _ = self._backend.eval("try { delete window[${nameLit}]; } catch (_) {}")
-        }
-
+        _uninstallJsBindingShim(self, name)
         return self
     }
 

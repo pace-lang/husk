@@ -251,14 +251,15 @@ export class Husk {
                 }
 
                 let p = pOpt!
-                let reqHandlerOpt = p._schemeRequestHandlers.get(req.scheme)
+                let schemeKey = req.scheme.toLower()
+                let reqHandlerOpt = p._schemeRequestHandlers.get(schemeKey)
 
                 if reqHandlerOpt != null {
                     let h = reqHandlerOpt!
                     return h(req)
                 }
 
-                let handlerOpt = p._schemeHandlers.get(req.scheme)
+                let handlerOpt = p._schemeHandlers.get(schemeKey)
 
                 if handlerOpt != null {
                     let h = handlerOpt!

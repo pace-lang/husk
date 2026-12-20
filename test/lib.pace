@@ -44,12 +44,22 @@ fn main() {
         error(e) => assert(e.len > 0, "missing asset error should be non-empty")
     }
 
+    match readAssetFromDir("example", "/assets", false) {
+        ok(_) => assert(false, "directory without index.html and no spaFallback should error")
+        error(e) => assert(e.contains("directory"), "directory error message should mention directory")
+    }
+
+    match readAssetFromDir("example", "/assets", true, "assets/paceman.svg") {
+        ok(a) => assert(a.mimeType == "image/svg+xml", "directory with spaFallback should fall back to spaEntry")
+        error(e) => assert(false, "directory spaFallback should succeed: ${e}")
+    }
+
     let schemeReq = HuskSchemeRequest("app", "/search", "q=husk&page=2", "app://localhost/search?q=husk&page=2")
     let qp = schemeReq.queryParams()
     assert(qp.get("q") == "husk" && qp.get("page") == "2", "HuskSchemeRequest.queryParams should parse query")
 
     // Manifest parsing ([tool.husk] + [tool.husk.build])
-    let rawToml = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[tool.husk]\ntitle = \"Demo App\"\nwidth = 1200\nheight = 800\ncentered = true\ndevTools = true\nbackgroundColor = \"#0b1120\"\n\n[tool.husk.build]\ndevUrl = \"http://localhost:3000\"\nfrontendDist = \"web/dist/client\"\nspaEntry = \"_shell.html\"\nscheme = \"app\"\n"
+    let rawToml = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[tool.husk]\ntitle = \"Demo App\"\nwidth = 1200\nheight = 800\ncentered = true\ndevTools = true\nbackgroundColor = \"#0b1120\"\n\n[tool.husk.build]\ndevUrl = \"http://localhost:3000\"\nfrontendDist = \"web/dist/client\"\nspaEntry = \"_shell.html\"\nscheme = \"APP\"\n"
 
     match HuskManifest.parse(rawToml) {
         ok(m) => {
@@ -60,13 +70,23 @@ fn main() {
             assert(m.build.devUrl == "http://localhost:3000", "manifest devUrl should parse")
             assert(m.build.frontendDist == "web/dist/client", "manifest frontendDist should parse")
             assert(m.build.spaEntry == "_shell.html", "manifest spaEntry should parse")
-            assert(m.build.scheme == "app", "manifest scheme should parse")
+            assert(m.build.scheme == "app", "manifest scheme should normalize to lowercase")
             assert(m.build.beforeDevCommand == "", "default beforeDevCommand should be empty")
             assert(m.build.beforeBuildCommand == "", "default beforeBuildCommand should be empty")
         }
         error(e) => {
             assert(false, "HuskManifest.parse should succeed: ${e}")
         }
+    }
+
+    match HuskManifest.parse("[tool.husk]\nwidth = \"abc\"\n") {
+        ok(_) => assert(false, "invalid manifest width type should return error")
+        error(e) => assert(e.contains("width"), "manifest type error should mention field name")
+    }
+
+    match HuskManifest.parse("[tool.husk]\nbuild = \"nope\"\n") {
+        ok(_) => assert(false, "invalid manifest build section should return error")
+        error(e) => assert(e.contains("build"), "manifest build error should mention build")
     }
 
     let hookToml = "[tool.husk.build]\ndevUrl = \"http://localhost:5173\"\nbeforeDevCommand = \"bun run dev\"\nbeforeBuildCommand = \"bun run build\"\n"

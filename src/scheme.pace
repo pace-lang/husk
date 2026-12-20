@@ -14,9 +14,10 @@ export extension HuskSchemeExt on Husk {
             return self
         }
 
-        let _ = self._schemeRequestHandlers.remove(scheme)
-        self._schemeHandlers[scheme] = handler
-        self._backend.registerScheme(scheme)
+        let key = scheme.toLower()
+        let _ = self._schemeRequestHandlers.remove(key)
+        self._schemeHandlers[key] = handler
+        self._backend.registerScheme(key)
         return self
     }
 
@@ -26,9 +27,10 @@ export extension HuskSchemeExt on Husk {
             return self
         }
 
-        let _ = self._schemeHandlers.remove(scheme)
-        self._schemeRequestHandlers[scheme] = handler
-        self._backend.registerScheme(scheme)
+        let key = scheme.toLower()
+        let _ = self._schemeHandlers.remove(key)
+        self._schemeRequestHandlers[key] = handler
+        self._backend.registerScheme(key)
         return self
     }
 
