@@ -1,0 +1,40 @@
+/// `pace husk build` — runs `beforeBuildCommand`, verifies `frontendDist`, and runs `pace build`.
+
+import husk
+import std.io { File }
+import std.process as process
+
+export fn runBuild(manifest: HuskManifest, extraArgs: string) -> int {
+    let b = manifest.build
+
+    if !b.beforeBuildCommand.isEmpty {
+        println("[husk] Running beforeBuildCommand: ${b.beforeBuildCommand}")
+        let code = process.exec(b.beforeBuildCommand) catch => 1
+
+        if code != 0 {
+            println("[husk] beforeBuildCommand failed with exit code ${code}")
+            return code
+        }
+    }
+
+    if !b.frontendDist.isEmpty {
+        let entryPath = if b.spaEntry.isEmpty {
+            "${b.frontendDist}/index.html"
+        } else {
+            "${b.frontendDist}/${b.spaEntry}"
+        }
+
+        if !File.exists(entryPath) {
+            println("[husk] Warning: SPA entry '${entryPath}' does not exist after build")
+        }
+    }
+
+    let buildCmd = if extraArgs.isEmpty {
+        "pace build"
+    } else {
+        "pace build ${extraArgs}"
+    }
+
+    println("[husk] Running: ${buildCmd}")
+    return process.exec(buildCmd) catch => 1
+}

@@ -1,0 +1,21 @@
+[package]
+name = "husk-vanilla-app"
+version = "0.1.0"
+
+[environment]
+sdk = ">=0.3.0"
+
+[dependencies]
+husk = "0.1.0"
+
+[tool.husk]
+title = "Husk Vanilla App"
+width = 1024
+height = 720
+centered = true
+devTools = true
+
+[tool.husk.build]
+frontendDist = "dist"
+spaEntry = "index.html"
+scheme = "app"

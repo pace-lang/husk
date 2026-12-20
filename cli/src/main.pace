@@ -1,125 +1,21 @@
-/// Standalone CLI runner for Husk apps (`pace-husk dev` / `pace-husk build`).
-/// Once Pace supports external `pace-<cmd>` subcommands, this also powers
-/// `pace husk dev` and `pace husk build` with no changes.
+/// CLI runner for Husk apps (`pace husk <command>` / `pace-husk <command>`).
 
-import husk
-import std.io { File }
+import pace_husk.build { runBuild }
+import pace_husk.dev { runDev }
+import pace_husk.info { runInfo }
+import pace_husk.init { runInit }
+import pace_husk.util { joinArgs, loadManifest }
 import std.process as process
-
-fn _shellEscape(s: string) -> string {
-    let escaped = s.replace("'", "'\\''")
-    return "'${escaped}'"
-}
 
 fn _printHelp() -> Unit {
     println("pace-husk — CLI runner for Husk desktop apps")
     println("")
     println("Usage:")
-    println("  pace-husk dev [pace-run-args...]     Start beforeDevCommand, wait for devUrl, run `HUSK_DEV=1 pace run`")
-    println("  pace-husk build [pace-build-args...] Run beforeBuildCommand, verify frontendDist, run `pace build`")
-    println("  pace-husk help                       Show this help message")
-}
-
-fn _loadManifest() -> Result<HuskManifest, string> {
-    if !File.exists("pace.toml") {
-        return error("No pace.toml found in current directory")
-    }
-
-    return HuskManifest.load("pace.toml")
-}
-
-fn _joinArgs(args: List<string>, startIndex: int) -> string {
-    var out = ""
-    var i = startIndex
-
-    while i < args.len {
-        let escaped = _shellEscape(args[i])
-
-        if out.isEmpty {
-            out = escaped
-        } else {
-            out = "${out} ${escaped}"
-        }
-
-        i = i + 1
-    }
-
-    return out
-}
-
-fn _runBuild(manifest: HuskManifest, extraArgs: string) -> int {
-    let b = manifest.build
-
-    if !b.beforeBuildCommand.isEmpty {
-        println("[husk] Running beforeBuildCommand: ${b.beforeBuildCommand}")
-        let code = process.exec(b.beforeBuildCommand) catch => 1
-
-        if code != 0 {
-            println("[husk] beforeBuildCommand failed with exit code ${code}")
-            return code
-        }
-    }
-
-    if !b.frontendDist.isEmpty {
-        let entryPath = if b.spaEntry.isEmpty {
-            "${b.frontendDist}/index.html"
-        } else {
-            "${b.frontendDist}/${b.spaEntry}"
-        }
-
-        if !File.exists(entryPath) {
-            println("[husk] Warning: SPA entry '${entryPath}' does not exist after build")
-        }
-    }
-
-    let buildCmd = if extraArgs.isEmpty {
-        "pace build"
-    } else {
-        "pace build ${extraArgs}"
-    }
-
-    println("[husk] Running: ${buildCmd}")
-    return process.exec(buildCmd) catch => 1
-}
-
-fn _runDev(manifest: HuskManifest, extraArgs: string) -> int {
-    let b = manifest.build
-
-    let runCmd = if extraArgs.isEmpty {
-        "HUSK_DEV=1 pace run"
-    } else {
-        "HUSK_DEV=1 pace run ${extraArgs}"
-    }
-
-    if b.beforeDevCommand.isEmpty {
-        println("[husk] Running: ${runCmd}")
-        return process.exec(runCmd) catch => 1
-    }
-
-    let waitUrl = b.devUrl.trim()
-    let hasCurl = process.which("curl") != null
-
-    let dollar = "\$"
-    var script = "set -e; "
-    script = "${script}DEV_PID=''; "
-    script = "${script}cleanup() { if [ -n \"${dollar}DEV_PID\" ]; then kill \"${dollar}DEV_PID\" 2>/dev/null || true; wait \"${dollar}DEV_PID\" 2>/dev/null || true; fi; }; "
-    script = "${script}trap cleanup EXIT INT TERM; "
-    script = "${script}(${b.beforeDevCommand}) & DEV_PID=${dollar}!; "
-
-    if !waitUrl.isEmpty && hasCurl {
-        let escapedUrl = _shellEscape(waitUrl)
-        script = "${script}echo '[husk] Waiting for dev server at ${waitUrl}...'; "
-        script = "${script}i=0; while [ ${dollar}i -lt 120 ]; do "
-        script = "${script}if curl -fsS -o /dev/null ${escapedUrl} 2>/dev/null; then break; fi; "
-        script = "${script}if ! kill -0 \"${dollar}DEV_PID\" 2>/dev/null; then echo '[husk] Dev server exited early'; exit 1; fi; "
-        script = "${script}sleep 0.25; i=${dollar}((i+1)); done; "
-    }
-
-    script = "${script}${runCmd}"
-
-    println("[husk] Starting beforeDevCommand: ${b.beforeDevCommand}")
-    let fullCmd = _shellEscape(script)
-    return process.exec("sh -c ${fullCmd}") catch => 1
+    println("  pace husk init <name>                Scaffold a new vanilla Husk app")
+    println("  pace husk dev [pace-run-args...]     Start beforeDevCommand, wait for devUrl, run `HUSK_DEV=1 pace run`")
+    println("  pace husk build [pace-build-args...] Run beforeBuildCommand, verify frontendDist, run `pace build`")
+    println("  pace husk info                       Check Pace toolchain and system WebView libraries")
+    println("  pace husk help                       Show this help message")
 }
 
 fn main() {
@@ -137,7 +33,20 @@ fn main() {
         return
     }
 
-    let manifest = match _loadManifest() {
+    if cmd == "info" {
+        process.exit(runInfo())
+    }
+
+    if cmd == "init" {
+        if argv.len < 3 {
+            println("[husk] Usage: pace husk init <name>")
+            process.exit(1)
+        }
+
+        process.exit(runInit(argv[2]))
+    }
+
+    let manifest = match loadManifest() {
         ok(m) => m
         error(err) => {
             println("[husk] Error: ${err}")
@@ -145,14 +54,12 @@ fn main() {
         }
     }
 
-    let extra = _joinArgs(argv, 2)
+    let extra = joinArgs(argv, 2)
 
     if cmd == "dev" {
-        let code = _runDev(manifest, extra)
-        process.exit(code)
+        process.exit(runDev(manifest, extra))
     } else if cmd == "build" {
-        let code = _runBuild(manifest, extra)
-        process.exit(code)
+        process.exit(runBuild(manifest, extra))
     } else {
         println("[husk] Unknown command: ${cmd}")
         _printHelp()

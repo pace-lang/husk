@@ -1,0 +1,23 @@
+import husk
+import std.env as env
+
+fn main() {
+    let manifest = match HuskManifest.load("pace.toml") {
+        ok(m) => m
+        error(_) => HuskManifest()
+    }
+
+    let useDev = env.get("HUSK_DEV") == "1"
+
+    match Husk.create(manifest.window) {
+        ok(app) => {
+            let _ = app.bindString("greet", (name: string) -> string => {
+                return "Hello from Pace, ${name}!"
+            })
+
+            let _ = app.openApp(manifest, useDev)
+            app.run()
+        }
+        error(err) => println("Failed to open window: ${err}")
+    }
+}

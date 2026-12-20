@@ -1,0 +1,45 @@
+/// `pace husk info` — checks local toolchain and platform WebView dependencies.
+
+import std.process as process
+
+fn _checkTool(label: string, bin: string) -> Unit {
+    let path = process.which(bin)
+
+    if path != null {
+        println("  [ok] ${label}: ${path!}")
+    } else {
+        println("  [missing] ${label} (${bin})")
+    }
+}
+
+fn _checkPkgConfig(pkg: string) -> Unit {
+    let code = process.exec("pkg-config --exists ${pkg}") catch => 1
+
+    if code == 0 {
+        println("  [ok] system lib: ${pkg}")
+    } else {
+        println("  [missing] system lib: ${pkg}")
+    }
+}
+
+export fn runInfo() -> int {
+    println("Husk Environment Info")
+    println("")
+    println("Toolchain:")
+    _checkTool("pace", "pace")
+    _checkTool("curl", "curl")
+    _checkTool("bun", "bun")
+    _checkTool("npm", "npm")
+
+    if process.which("pkg-config") != null {
+        println("")
+        println("WebView System Libraries (Linux):")
+        _checkPkgConfig("webkit2gtk-4.1")
+        _checkPkgConfig("gtk+-3.0")
+    } else {
+        println("")
+        println("  [warn] pkg-config not found; skipping native library checks")
+    }
+
+    return 0
+}

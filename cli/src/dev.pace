@@ -1,0 +1,45 @@
+/// `pace husk dev` — starts `beforeDevCommand`, waits for `devUrl`, and runs `HUSK_DEV=1 pace run`.
+
+import husk
+import pace_husk.util { shellEscape }
+import std.process as process
+
+export fn runDev(manifest: HuskManifest, extraArgs: string) -> int {
+    let b = manifest.build
+
+    let runCmd = if extraArgs.isEmpty {
+        "HUSK_DEV=1 pace run"
+    } else {
+        "HUSK_DEV=1 pace run ${extraArgs}"
+    }
+
+    if b.beforeDevCommand.isEmpty {
+        println("[husk] Running: ${runCmd}")
+        return process.exec(runCmd) catch => 1
+    }
+
+    let waitUrl = b.devUrl.trim()
+    let hasCurl = process.which("curl") != null
+
+    let dollar = "\$"
+    var script = "set -e; "
+    script = "${script}DEV_PID=''; "
+    script = "${script}cleanup() { if [ -n \"${dollar}DEV_PID\" ]; then kill \"${dollar}DEV_PID\" 2>/dev/null || true; wait \"${dollar}DEV_PID\" 2>/dev/null || true; fi; }; "
+    script = "${script}trap cleanup EXIT INT TERM; "
+    script = "${script}(${b.beforeDevCommand}) & DEV_PID=${dollar}!; "
+
+    if !waitUrl.isEmpty && hasCurl {
+        let escapedUrl = shellEscape(waitUrl)
+        script = "${script}echo '[husk] Waiting for dev server at ${waitUrl}...'; "
+        script = "${script}i=0; while [ ${dollar}i -lt 120 ]; do "
+        script = "${script}if curl -fsS -o /dev/null ${escapedUrl} 2>/dev/null; then break; fi; "
+        script = "${script}if ! kill -0 \"${dollar}DEV_PID\" 2>/dev/null; then echo '[husk] Dev server exited early'; exit 1; fi; "
+        script = "${script}sleep 0.25; i=${dollar}((i+1)); done; "
+    }
+
+    script = "${script}${runCmd}"
+
+    println("[husk] Starting beforeDevCommand: ${b.beforeDevCommand}")
+    let fullCmd = shellEscape(script)
+    return process.exec("sh -c ${fullCmd}") catch => 1
+}

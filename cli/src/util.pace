@@ -1,0 +1,36 @@
+/// Shared shell and manifest helpers for the `pace-husk` CLI.
+
+import husk
+import std.io { File }
+
+export fn shellEscape(s: string) -> string {
+    let escaped = s.replace("'", "'\\''")
+    return "'${escaped}'"
+}
+
+export fn joinArgs(args: List<string>, startIndex: int) -> string {
+    var out = ""
+    var i = startIndex
+
+    while i < args.len {
+        let escaped = shellEscape(args[i])
+
+        if out.isEmpty {
+            out = escaped
+        } else {
+            out = "${out} ${escaped}"
+        }
+
+        i = i + 1
+    }
+
+    return out
+}
+
+export fn loadManifest() -> Result<HuskManifest, string> {
+    if !File.exists("pace.toml") {
+        return error("No pace.toml found in current directory")
+    }
+
+    return HuskManifest.load("pace.toml")
+}
