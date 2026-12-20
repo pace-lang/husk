@@ -28,6 +28,7 @@ import husk.platform.linux.ffi {
     g_slist_length,
     g_slist_nth_data,
     gdk_atom_intern,
+    gdk_window_get_state,
     gdk_rgba_parse,
     gtk_clipboard_get,
     gtk_clipboard_set_text,
@@ -53,6 +54,7 @@ import husk.platform.linux.ffi {
     gtk_native_dialog_run,
     gtk_show_uri_on_window,
     gtk_widget_destroy,
+    gtk_widget_get_window,
     gtk_widget_hide,
     gtk_widget_set_size_request,
     gtk_widget_show_all,
@@ -76,6 +78,7 @@ import husk.platform.linux.ffi {
     gtk_window_unmaximize,
     jsc_value_to_string,
     webkit_javascript_result_get_js_value,
+    webkit_hit_test_result_context_is_editable,
     webkit_navigation_action_get_request,
     webkit_navigation_policy_decision_get_navigation_action,
     webkit_policy_decision_ignore,
@@ -260,10 +263,20 @@ fn _onUriSchemeRequest(request: Ptr, _userData: Ptr) -> Unit {
     finishSchemeResult(request, cb(reqObj))
 }
 
-fn _onContextMenu(webView: Ptr, _menu: Ptr, _event: Ptr, _hit: Ptr, _userData: Ptr) -> c_int {
+fn _onContextMenu(webView: Ptr, _menu: Ptr, _event: Ptr, hit: Ptr, _userData: Ptr) -> c_int {
     let bOpt = _findByWebView(webView)
 
     if bOpt != null && !bOpt!._devTools {
+        if !hit.isNull() {
+            let isEditable = unsafe {
+                webkit_hit_test_result_context_is_editable(hit)
+            }.toInt()
+
+            if isEditable != 0 {
+                return 0.toI32()
+            }
+        }
+
         return 1.toI32()
     }
 
@@ -702,7 +715,23 @@ export class LinuxWebKitBackend with HuskBackend {
     }
 
     fn isFullscreen() -> bool {
-        return !self._closed && self._fullscreen
+        if self._closed || self._window.isNull() {
+            return false
+        }
+
+        let gdkWin = unsafe {
+            gtk_widget_get_window(self._window)
+        }
+
+        if gdkWin.isNull() {
+            return self._fullscreen
+        }
+
+        let state = unsafe {
+            gdk_window_get_state(gdkWin)
+        }.toInt()
+        // GDK_WINDOW_STATE_FULLSCREEN = 1 << 4 = 16
+        return (state & 16) != 0
     }
 
     fn setBackgroundColor(color: string) -> Unit {

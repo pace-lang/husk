@@ -137,7 +137,7 @@ export extension HuskIpcExt on Husk {
         self._evalCallbacks[evalId] = callback
 
         let jsLit = json.encode(js)
-        let wrapper = "(function() { try { var __r = (0, eval)(${jsLit}); var __out = typeof __r === 'string' ? __r : JSON.stringify(__r); window.__huskEvalReport(${evalId}, true, __out === undefined ? 'null' : __out); } catch (e) { window.__huskEvalReport(${evalId}, false, e && e.message ? e.message : String(e)); } })();"
+        let wrapper = "(function() { var __sent = false; function __report(ok, val) { if (__sent) return; __sent = true; window.__huskEvalReport(${evalId}, ok, val); } function __serialize(v) { if (typeof v === 'string') return v; var out = JSON.stringify(v); return out === undefined ? 'null' : out; } function __errMsg(e) { return e && e.message ? e.message : String(e); } try { var __r = (0, eval)(${jsLit}); if (__r && typeof __r.then === 'function') { __r.then(function(v) { __report(true, __serialize(v)); }, function(e) { __report(false, __errMsg(e)); }); } else { __report(true, __serialize(__r)); } } catch (e) { __report(false, __errMsg(e)); } })();"
 
         match self._backend.eval(wrapper) {
             ok(_) => {

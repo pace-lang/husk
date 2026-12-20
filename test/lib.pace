@@ -63,6 +63,8 @@ fn main() {
                 })
                 .unbind("ping")
                 .unbind("async_echo")
+                .reload()
+                .navigate("about:blank")
                 .setHtml("<html><head><title>Test</title></head><body><h1>Husk</h1></body></html>")
             assert(!p.canGoBack(), "fresh husk should not have back history")
             assert(!p.canGoForward(), "fresh husk should not have forward history")

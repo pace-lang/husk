@@ -26,6 +26,8 @@ export extern "C" {
     fn gtk_window_unfullscreen(window: Ptr) -> Unit
     fn gtk_container_add(container: Ptr, widget: Ptr) -> Unit
     fn gtk_widget_set_size_request(widget: Ptr, width: c_int, height: c_int) -> Unit
+    fn gtk_widget_get_window(widget: Ptr) -> Ptr
+    fn gdk_window_get_state(window: Ptr) -> c_int
     fn gtk_widget_show_all(widget: Ptr) -> Unit
     fn gtk_widget_hide(widget: Ptr) -> Unit
     fn gtk_widget_destroy(widget: Ptr) -> Unit
@@ -104,6 +106,7 @@ export extern "C" {
     fn webkit_policy_decision_ignore(decision: Ptr) -> Unit
     fn webkit_uri_scheme_request_finish(request: Ptr, stream: Ptr, streamLength: i64, contentType: CStr) -> Unit
     fn webkit_uri_scheme_request_finish_error(request: Ptr, err: Ptr) -> Unit
+    fn webkit_hit_test_result_context_is_editable(hitTestResult: Ptr) -> c_int
     fn webkit_settings_set_enable_developer_extras(settings: Ptr, enabled: c_int) -> Unit
     fn webkit_settings_set_user_agent(settings: Ptr, userAgent: CStr) -> Unit
     // WebKitGTK UserContentManager & JSC IPC
