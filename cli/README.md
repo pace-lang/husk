@@ -7,11 +7,14 @@ External subcommand runner for Pace (`pace husk <command>`) that scaffolds Husk 
 Build and install the CLI binary into `~/.pace/bin/pace-husk`:
 
 ```bash
+pace install --path packages/husk/cli
+```
+
+Or from inside `packages/husk/cli`:
+
+```bash
 cd packages/husk/cli
-pace build
-mkdir -p ~/.pace/bin
-cp build/pace_husk ~/.pace/bin/pace-husk
-chmod +x ~/.pace/bin/pace-husk
+pace install -g
 ```
 
 ## Usage
