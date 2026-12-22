@@ -8,7 +8,6 @@ import std.io { File }
 import std.json as json
 import std.json { JsonValue }
 import std.time as time
-import std.toml as toml
 
 fn _asObj(val: JsonValue) -> Map<string, JsonValue> {
     let opt = val.asObject()
@@ -131,7 +130,7 @@ let _workerCtx: _WorkerCtx = _WorkerCtx()
 
 fn _getWorkerClient() -> http.HttpClient {
     if _workerCtx.client == null {
-        _workerCtx.client = http.HttpClient(http.HttpClientConfig(keepAlive: true))
+        _workerCtx.client = http.HttpClient(http.HttpClientConfig(keepAlive: false))
     }
 
     return _workerCtx.client!
@@ -264,36 +263,8 @@ actor HttpWorker {
     }
 }
 
-fn _loadAppVersion() -> string {
-    let manifestPath = resolveBundleFile("pace.toml")
-    match toml.read(manifestPath) {
-        ok(doc) => {
-            let rootOpt = doc.asTable()
-            if rootOpt != null {
-                let pkgVal = rootOpt!.get("package")
-                if pkgVal != null {
-                    let pkgTbl = pkgVal!.asTable()
-                    if pkgTbl != null {
-                        let verVal = pkgTbl!.get("version")
-                        if verVal != null {
-                            let ver = verVal!.asString()
-                            if ver != null && !ver!.isEmpty {
-                                return ver!
-                            }
-                        }
-                    }
-                }
-            }
-            return ""
-        }
-        error(_) => {
-            return ""
-        }
-    }
-}
-
 fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker) -> Unit {
-    let appVersion = _loadAppVersion()
+    let appVersion = packageVersion()
 
     let _ = p.bindJson("app_getState", (_params: JsonValue) -> Result<JsonValue, string> => {
         let collections = store.listCollections()?
