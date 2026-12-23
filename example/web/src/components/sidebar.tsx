@@ -140,6 +140,7 @@ const CollectionGroup = memo(function CollectionGroup({
   activeId,
   collapsed,
   onToggle,
+  onAddRequest,
   onSelect,
   onDelete,
 }: {
@@ -148,28 +149,43 @@ const CollectionGroup = memo(function CollectionGroup({
   activeId: number
   collapsed: boolean
   onToggle: (id: number) => void
+  onAddRequest: (collectionId: number) => void
   onSelect: (item: SavedRequestItem) => void
   onDelete: (id: number) => void
 }) {
   return (
     <div className="space-y-0.5">
-      <button
-        type="button"
-        onClick={() => onToggle(collection.id)}
-        className="flex w-full items-center justify-between rounded-md px-1.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground"
-      >
-        <span className="flex min-w-0 items-center gap-1">
+      <div className="group/col flex w-full items-center justify-between rounded-md px-1.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground">
+        <button
+          type="button"
+          onClick={() => onToggle(collection.id)}
+          className="flex min-w-0 flex-1 items-center gap-1 text-left"
+        >
           {collapsed ? (
             <ChevronRight className="size-3.5 shrink-0" />
           ) : (
             <ChevronDown className="size-3.5 shrink-0" />
           )}
           <span className="truncate">{collection.name}</span>
-        </span>
-        <span className="rounded bg-muted/70 px-1.5 py-0 font-mono text-[10px] font-medium text-muted-foreground">
-          {requests.length}
-        </span>
-      </button>
+        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            title={`New request in ${collection.name}`}
+            aria-label={`New request in ${collection.name}`}
+            onClick={(e) => {
+              e.stopPropagation()
+              onAddRequest(collection.id)
+            }}
+            className="inline-flex size-4 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <Plus className="size-3" />
+          </button>
+          <span className="rounded bg-muted/70 px-1.5 py-0 font-mono text-[10px] font-medium text-muted-foreground">
+            {requests.length}
+          </span>
+        </div>
+      </div>
 
       {!collapsed && (
         <div className="space-y-0.5 pl-1.5">
@@ -284,6 +300,7 @@ export function StudioSidebar({
   onSelectRequest,
   onDeleteRequest,
   onNewRequest,
+  onNewRequestInCollection,
   onOpenNewCollection,
   onSelectHistory,
   onDeleteHistory,
@@ -301,6 +318,7 @@ export function StudioSidebar({
   onSelectRequest: (item: SavedRequestItem) => void
   onDeleteRequest: (id: number) => void
   onNewRequest: () => void
+  onNewRequestInCollection: (collectionId: number) => void
   onOpenNewCollection: () => void
   onSelectHistory: (id: number) => void
   onDeleteHistory: (id: number) => void
@@ -316,6 +334,14 @@ export function StudioSidebar({
   const toggleCollection = useCallback((id: number) => {
     setCollapsedCols((prev) => ({ ...prev, [id]: !prev[id] }))
   }, [])
+
+  const handleAddRequestInCollection = useCallback(
+    (collectionId: number) => {
+      setCollapsedCols((prev) => ({ ...prev, [collectionId]: false }))
+      onNewRequestInCollection(collectionId)
+    },
+    [onNewRequestInCollection],
+  )
 
   const q = search.trim().toLowerCase()
 
@@ -434,6 +460,7 @@ export function StudioSidebar({
                     activeId={activeRequestId}
                     collapsed={Boolean(collapsedCols[col.id]) && !q}
                     onToggle={toggleCollection}
+                    onAddRequest={handleAddRequestInCollection}
                     onSelect={onSelectRequest}
                     onDelete={onDeleteRequest}
                   />

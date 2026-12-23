@@ -130,7 +130,7 @@ let _workerCtx: _WorkerCtx = _WorkerCtx()
 
 fn _getWorkerClient() -> http.HttpClient {
     if _workerCtx.client == null {
-        _workerCtx.client = http.HttpClient(http.HttpClientConfig(keepAlive: false))
+        _workerCtx.client = http.HttpClient(http.HttpClientConfig(keepAlive: true))
     }
 
     return _workerCtx.client!
@@ -270,13 +270,11 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker) -> Unit {
         let collections = store.listCollections()?
         let requests = store.listRequests()?
 
-        return ok(JsonValue.ofObject(
-            {
-                "collections": JsonValue.ofArray(collections),
-                "requests": JsonValue.ofArray(requests),
-                "version": JsonValue.ofString(appVersion),
-            }
-        ))
+        return ok(JsonValue.ofObject({
+            "collections": JsonValue.ofArray(collections),
+            "requests": JsonValue.ofArray(requests),
+            "version": JsonValue.ofString(appVersion)
+        }))
     })
 
     let _ = p.bindJson("collection_create", (params: JsonValue) -> Result<JsonValue, string> => {
@@ -414,52 +412,44 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker) -> Unit {
         let obj = _asObj(params)
         let action = _jsonStrField(obj, "action", "")
 
-        if action == "minimize" {
-            let _ = p.minimize()
-        } else {
-            if action == "toggle_maximize" {
+        match action {
+            "minimize" => {
+                let _ = p.minimize()
+            }
+            "toggle_maximize" => {
                 if p.isMaximized() {
                     let _ = p.unmaximize()
                 } else {
                     let _ = p.maximize()
                 }
-            } else {
-                if action == "maximize" {
-                    let _ = p.maximize()
-                } else {
-                    if action == "unmaximize" {
-                        let _ = p.unmaximize()
-                    } else {
-                        if action == "fullscreen" {
-                            let _ = p.setFullscreen(true)
-                        } else {
-                            if action == "unfullscreen" {
-                                let _ = p.setFullscreen(false)
-                            } else {
-                                if action == "center" {
-                                    let _ = p.center()
-                                } else {
-                                    if action == "focus" {
-                                        let _ = p.focus()
-                                    } else {
-                                        if action == "close" {
-                                            p.terminate()
-
-                                            return ok(
-                                                JsonValue.ofObject(
-                                                    {
-                                                        "action": JsonValue.ofString(action),
-                                                        "maximized": JsonValue.ofBool(false)
-                                                    }
-                                                )
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            }
+            "maximize" => {
+                let _ = p.maximize()
+            }
+            "unmaximize" => {
+                let _ = p.unmaximize()
+            }
+            "fullscreen" => {
+                let _ = p.setFullscreen(true)
+            }
+            "unfullscreen" => {
+                let _ = p.setFullscreen(false)
+            }
+            "center" => {
+                let _ = p.center()
+            }
+            "focus" => {
+                let _ = p.focus()
+            }
+            "close" => {
+                p.terminate()
+                return ok(
+                    JsonValue.ofObject(
+                        {"action": JsonValue.ofString(action), "maximized": JsonValue.ofBool(false)}
+                    )
+                )
+            }
+            _ => {
             }
         }
 

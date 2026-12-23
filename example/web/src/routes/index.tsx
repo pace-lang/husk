@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute } from "@tanstack/react-router"
 import {
   Download,
-  Folder,
   Loader2,
   Plus,
   Save,
@@ -113,7 +112,7 @@ function getDefaultCollectionId(collections: CollectionItem[]): number {
   const untitled = collections.find(
     (c) => c.name.trim().toLowerCase() === "untitled collection",
   )
-  return untitled?.id ?? collections[0]?.id ?? 1
+  return untitled?.id ?? 0
 }
 
 function createBlankTab(collectionId: number): RequestTabState {
@@ -312,11 +311,25 @@ function PacemanApp() {
     },
   })
 
-  const handleNewTab = useCallback(() => {
-    const newTab = createBlankTab(getDefaultCollectionId(collections))
-    setTabs((prev) => [...prev, newTab])
-    setActiveTabKey(newTab.tabKey)
-  }, [collections])
+  const handleNewTab = useCallback(
+    (collectionId?: number) => {
+      const targetCollectionId =
+        collectionId && collectionId > 0
+          ? collectionId
+          : getDefaultCollectionId(collections)
+      const newTab = createBlankTab(targetCollectionId)
+      setTabs((prev) => [...prev, newTab])
+      setActiveTabKey(newTab.tabKey)
+    },
+    [collections],
+  )
+
+  const handleNewRequestInCollection = useCallback(
+    (collectionId: number) => {
+      handleNewTab(collectionId)
+    },
+    [handleNewTab],
+  )
 
   const handleCloseTab = useCallback(
     (tabKey: string) => {
@@ -585,10 +598,6 @@ function PacemanApp() {
     () => countActiveRows(activeTab.headers),
     [activeTab.headers],
   )
-  const resolvedCollectionId =
-    activeTab.collectionId > 0
-      ? activeTab.collectionId
-      : getDefaultCollectionId(collections)
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
@@ -619,7 +628,8 @@ function PacemanApp() {
             activeHistoryId={activeTab.historyId}
             onSelectRequest={handleSelectRequest}
             onDeleteRequest={(id) => deleteRequestMutation.mutate(id)}
-            onNewRequest={handleNewTab}
+            onNewRequest={() => handleNewTab()}
+            onNewRequestInCollection={handleNewRequestInCollection}
             onOpenNewCollection={() => setCollectionDialogOpen(true)}
             onSelectHistory={(id) => void handleSelectHistory(id)}
             onDeleteHistory={(id) => deleteHistoryMutation.mutate(id)}
@@ -689,7 +699,7 @@ function PacemanApp() {
                 render={
                   <button
                     type="button"
-                    onClick={handleNewTab}
+                    onClick={() => handleNewTab()}
                     className="ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                     aria-label="New tab"
                   >
@@ -701,48 +711,17 @@ function PacemanApp() {
             </Tooltip>
           </div>
 
-          {/* Request Name + Collection Bar */}
+          {/* Request Name Bar */}
           <div className="flex h-8 shrink-0 items-center justify-between gap-3 border-b bg-card/30 px-3">
-            <div className="flex min-w-0 items-center gap-2">
-              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                <Folder className="size-3.5 text-primary/80" />
-                <Select
-                  value={String(resolvedCollectionId)}
-                  onValueChange={(v) => {
-                    if (v) {
-                      updateActiveTab({ collectionId: Number(v), dirty: true })
-                    }
-                  }}
-                >
-                  <SelectTrigger className="h-6 border-0 bg-transparent px-1 text-[11px] font-medium text-foreground shadow-none hover:bg-accent/50 focus:ring-0">
-                    <SelectValue placeholder="Untitled Collection" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {collections.length > 0 ? (
-                      collections.map((c) => (
-                        <SelectItem key={c.id} value={String(c.id)} className="text-xs">
-                          {c.name}
-                        </SelectItem>
-                      ))
-                    ) : (
-                      <SelectItem value="1" className="text-xs">
-                        Untitled Collection
-                      </SelectItem>
-                    )}
-                  </SelectContent>
-                </Select>
-              </div>
-              <span className="text-border">/</span>
-              <input
-                value={activeTab.name}
-                onChange={(e) =>
-                  updateActiveTab({ name: e.target.value, dirty: true })
-                }
-                aria-label="Request name"
-                className="w-48 bg-transparent text-xs font-medium text-foreground outline-none placeholder:text-muted-foreground"
-                placeholder="Untitled Request"
-              />
-            </div>
+            <input
+              value={activeTab.name}
+              onChange={(e) =>
+                updateActiveTab({ name: e.target.value, dirty: true })
+              }
+              aria-label="Request name"
+              className="w-64 bg-transparent text-xs font-medium text-foreground outline-none placeholder:text-muted-foreground"
+              placeholder="Untitled Request"
+            />
           </div>
 
           {/* Integrated URL Bar */}

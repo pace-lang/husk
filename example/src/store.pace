@@ -5,6 +5,27 @@ import std.json as json
 import std.json { JsonValue }
 import std.time as time
 
+fn _historyRowToJson(row: Row) -> JsonValue {
+    let reqHeaders = json.parse(row.text(7)) catch => JsonValue.ofObject({})
+    let resHeaders = json.parse(row.text(9)) catch => JsonValue.ofObject({})
+
+    return JsonValue.ofObject({
+        "id": JsonValue.ofInt(row.int(0)),
+        "method": JsonValue.ofString(row.text(1)),
+        "url": JsonValue.ofString(row.text(2)),
+        "status": JsonValue.ofInt(row.int(3)),
+        "statusText": JsonValue.ofString(row.text(4)),
+        "durationMs": JsonValue.ofInt(row.int(5)),
+        "sizeBytes": JsonValue.ofInt(row.int(6)),
+        "requestHeaders": reqHeaders,
+        "requestBody": JsonValue.ofString(row.text(8)),
+        "responseHeaders": resHeaders,
+        "responseBody": JsonValue.ofString(row.text(10)),
+        "error": JsonValue.ofString(row.text(11)),
+        "createdAt": JsonValue.ofInt(row.int(12))
+    })
+}
+
 export class PacemanStore {
     var db: Database
 
@@ -13,13 +34,19 @@ export class PacemanStore {
     }
 
     static fn open(path: string = "paceman.db") -> Result<PacemanStore, string> {
+        let isMemory = path == ":memory:"
+
         let db = match Database.open(path) {
             ok(d) => d
             error(_) => Database.openInMemory()?
         }
 
         let _ = db.setBusyTimeout(3000)
-        let _ = db.enableWal()
+
+        if !isMemory {
+            let _ = db.enableWal()
+        }
+
         let _ = db.enableForeignKeys()
 
         let store = PacemanStore(db)
@@ -29,19 +56,21 @@ export class PacemanStore {
     }
 
     fn migrate() -> Result<Unit, string> {
-        self.db.execute(
-            "            CREATE TABLE IF NOT EXISTS collections (\n                id INTEGER PRIMARY KEY AUTOINCREMENT,\n                name TEXT NOT NULL,\n                created_at INTEGER NOT NULL\n            )\n        "
-        )?
+        return self.db.transaction(() -> Result<Unit, string> => {
+            self.db.execute(
+                "                CREATE TABLE IF NOT EXISTS collections (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    name TEXT NOT NULL,\n                    created_at INTEGER NOT NULL\n                )\n                "
+            )?
 
-        self.db.execute(
-            "            CREATE TABLE IF NOT EXISTS requests (\n                id INTEGER PRIMARY KEY AUTOINCREMENT,\n                collection_id INTEGER NOT NULL,\n                name TEXT NOT NULL,\n                method TEXT NOT NULL,\n                url TEXT NOT NULL,\n                headers_json TEXT NOT NULL,\n                params_json TEXT NOT NULL,\n                body TEXT NOT NULL,\n                updated_at INTEGER NOT NULL,\n                FOREIGN KEY (collection_id) REFERENCES collections(id) ON DELETE CASCADE\n            )\n        "
-        )?
+            self.db.execute(
+                "                CREATE TABLE IF NOT EXISTS requests (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    collection_id INTEGER NOT NULL,\n                    name TEXT NOT NULL,\n                    method TEXT NOT NULL,\n                    url TEXT NOT NULL,\n                    headers_json TEXT NOT NULL,\n                    params_json TEXT NOT NULL,\n                    body TEXT NOT NULL,\n                    updated_at INTEGER NOT NULL,\n                    FOREIGN KEY (collection_id) REFERENCES collections(id) ON DELETE CASCADE\n                )\n                "
+            )?
 
-        self.db.execute(
-            "            CREATE TABLE IF NOT EXISTS history (\n                id INTEGER PRIMARY KEY AUTOINCREMENT,\n                method TEXT NOT NULL,\n                url TEXT NOT NULL,\n                status INTEGER NOT NULL,\n                status_text TEXT NOT NULL,\n                duration_ms INTEGER NOT NULL,\n                size_bytes INTEGER NOT NULL,\n                request_headers_json TEXT NOT NULL,\n                request_body TEXT NOT NULL,\n                response_headers_json TEXT NOT NULL,\n                response_body TEXT NOT NULL,\n                error_msg TEXT NOT NULL,\n                created_at INTEGER NOT NULL\n            )\n        "
-        )?
+            self.db.execute(
+                "                CREATE TABLE IF NOT EXISTS history (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    method TEXT NOT NULL,\n                    url TEXT NOT NULL,\n                    status INTEGER NOT NULL,\n                    status_text TEXT NOT NULL,\n                    duration_ms INTEGER NOT NULL,\n                    size_bytes INTEGER NOT NULL,\n                    request_headers_json TEXT NOT NULL,\n                    request_body TEXT NOT NULL,\n                    response_headers_json TEXT NOT NULL,\n                    response_body TEXT NOT NULL,\n                    error_msg TEXT NOT NULL,\n                    created_at INTEGER NOT NULL\n                )\n                "
+            )?
 
-        return ok()
+            return ok()
+        })
     }
 
     fn seedIfEmpty() -> Result<Unit, string> {
@@ -53,63 +82,65 @@ export class PacemanStore {
 
         let now = time.now()
 
-        self.db.executeParams(
-            "INSERT INTO collections (name, created_at) VALUES (?, ?)",
-            [SqlValue.Text(val: "Untitled Collection"), SqlValue.Int(val: now)]
-        )?
+        return self.db.transaction(() -> Result<Unit, string> => {
+            let _ = self.db.executeParams(
+                "INSERT INTO collections (name, created_at) VALUES (?, ?)",
+                [SqlValue.Text(val: "Untitled Collection"), SqlValue.Int(val: now)]
+            )?
 
-        let colId = self.db.scalarInt("SELECT last_insert_rowid()") catch => 1
-        let cid = colId ?? 1
+            let cid = self.db.lastInsertRowId()
+            let defaultHeaders = "[{\"key\":\"Accept\",\"value\":\"application/json\",\"enabled\":true}]"
+            let postHeaders = "[{\"key\":\"Content-Type\",\"value\":\"application/json\",\"enabled\":true},{\"key\":\"Accept\",\"value\":\"application/json\",\"enabled\":true}]"
+            let emptyParams = "[]"
 
-        let defaultHeaders = "[{\"key\":\"Accept\",\"value\":\"application/json\",\"enabled\":true}]"
-        let postHeaders = "[{\"key\":\"Content-Type\",\"value\":\"application/json\",\"enabled\":true},{\"key\":\"Accept\",\"value\":\"application/json\",\"enabled\":true}]"
-        let emptyParams = "[]"
+            let _ = self.db.executeParams(
+                "INSERT INTO requests (collection_id, name, method, url, headers_json, params_json, body, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    SqlValue.Int(val: cid),
+                    SqlValue.Text(val: "HTTPBin Get"),
+                    SqlValue.Text(val: "GET"),
+                    SqlValue.Text(val: "https://httpbin.org/get"),
+                    SqlValue.Text(val: defaultHeaders),
+                    SqlValue.Text(
+                        val: "[{\"key\":\"framework\",\"value\":\"husk\",\"enabled\":true}]"
+                    ),
+                    SqlValue.Text(val: ""),
+                    SqlValue.Int(val: now)
+                ]
+            )?
 
-        self.db.executeParams(
-            "INSERT INTO requests (collection_id, name, method, url, headers_json, params_json, body, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            [
-                SqlValue.Int(val: cid),
-                SqlValue.Text(val: "HTTPBin Get"),
-                SqlValue.Text(val: "GET"),
-                SqlValue.Text(val: "https://httpbin.org/get"),
-                SqlValue.Text(val: defaultHeaders),
-                SqlValue.Text(val: "[{\"key\":\"framework\",\"value\":\"husk\",\"enabled\":true}]"),
-                SqlValue.Text(val: ""),
-                SqlValue.Int(val: now)
-            ]
-        )?
+            let _ = self.db.executeParams(
+                "INSERT INTO requests (collection_id, name, method, url, headers_json, params_json, body, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    SqlValue.Int(val: cid),
+                    SqlValue.Text(val: "HTTPBin Echo POST"),
+                    SqlValue.Text(val: "POST"),
+                    SqlValue.Text(val: "https://httpbin.org/post"),
+                    SqlValue.Text(val: postHeaders),
+                    SqlValue.Text(val: emptyParams),
+                    SqlValue.Text(
+                        val: "{\n  \"app\": \"Paceman\",\n  \"engine\": \"Pace + WebKitGTK\"\n}"
+                    ),
+                    SqlValue.Int(val: now)
+                ]
+            )?
 
-        self.db.executeParams(
-            "INSERT INTO requests (collection_id, name, method, url, headers_json, params_json, body, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            [
-                SqlValue.Int(val: cid),
-                SqlValue.Text(val: "HTTPBin Echo POST"),
-                SqlValue.Text(val: "POST"),
-                SqlValue.Text(val: "https://httpbin.org/post"),
-                SqlValue.Text(val: postHeaders),
-                SqlValue.Text(val: emptyParams),
-                SqlValue.Text(
-                    val: "{\n  \"app\": \"Paceman\",\n  \"engine\": \"Pace + WebKitGTK\"\n}"
-                ),
-                SqlValue.Int(val: now)
-            ]
-        )?
+            let _ = self.db.executeParams(
+                "INSERT INTO requests (collection_id, name, method, url, headers_json, params_json, body, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    SqlValue.Int(val: cid),
+                    SqlValue.Text(val: "JSONPlaceholder Todo"),
+                    SqlValue.Text(val: "GET"),
+                    SqlValue.Text(val: "https://jsonplaceholder.typicode.com/todos/1"),
+                    SqlValue.Text(val: defaultHeaders),
+                    SqlValue.Text(val: emptyParams),
+                    SqlValue.Text(val: ""),
+                    SqlValue.Int(val: now)
+                ]
+            )?
 
-        self.db.executeParams(
-            "INSERT INTO requests (collection_id, name, method, url, headers_json, params_json, body, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            [
-                SqlValue.Int(val: cid),
-                SqlValue.Text(val: "JSONPlaceholder Todo"),
-                SqlValue.Text(val: "GET"),
-                SqlValue.Text(val: "https://jsonplaceholder.typicode.com/todos/1"),
-                SqlValue.Text(val: defaultHeaders),
-                SqlValue.Text(val: emptyParams),
-                SqlValue.Text(val: ""),
-                SqlValue.Int(val: now)
-            ]
-        )?
-
-        return ok()
+            return ok()
+        })
     }
 
     fn listCollections() -> Result<List<JsonValue>, string> {
@@ -134,12 +165,12 @@ export class PacemanStore {
     fn createCollection(name: string) -> Result<JsonValue, string> {
         let now = time.now()
 
-        self.db.executeParams(
+        let _ = self.db.executeParams(
             "INSERT INTO collections (name, created_at) VALUES (?, ?)",
             [SqlValue.Text(val: name), SqlValue.Int(val: now)]
         )?
 
-        let id = self.db.scalarInt("SELECT last_insert_rowid()") catch => 0 ?? 0
+        let id = self.db.lastInsertRowId()
 
         return ok(JsonValue.ofObject(
             {
@@ -189,26 +220,22 @@ export class PacemanStore {
 
         let now = time.now()
 
-        self.db.executeParams(
+        let _ = self.db.executeParams(
             "INSERT INTO collections (name, created_at) VALUES (?, ?)",
             [SqlValue.Text(val: "Untitled Collection"), SqlValue.Int(val: now)]
         )?
 
-        let id = self.db.scalarInt("SELECT last_insert_rowid()") catch => 0 ?? 0
-        return ok(id)
+        return ok(self.db.lastInsertRowId())
     }
 
     fn resolveCollectionId(collectionId: int) -> Result<int, string> {
         if collectionId > 0 {
-            var count: int = 0
-
-            self.db.eachParams(
-                "SELECT COUNT(*) FROM collections WHERE id = ?",
-                [SqlValue.Int(val: collectionId)],
-                (row: Row) -> Unit => {
-                    count = row.int(0)
-                }
-            )?
+            let count = self
+                .db
+                .scalarIntParams(
+                    "SELECT COUNT(*) FROM collections WHERE id = ?",
+                    [SqlValue.Int(val: collectionId)]
+                )? ?? 0
 
             if count > 0 {
                 return ok(collectionId)
@@ -232,7 +259,7 @@ export class PacemanStore {
         let resolvedCollectionId = self.resolveCollectionId(collectionId)?
 
         if id > 0 {
-            self.db.executeParams(
+            let _ = self.db.executeParams(
                 "UPDATE requests SET collection_id = ?, name = ?, method = ?, url = ?, headers_json = ?, params_json = ?, body = ?, updated_at = ? WHERE id = ?",
                 [
                     SqlValue.Int(val: resolvedCollectionId),
@@ -257,7 +284,7 @@ export class PacemanStore {
             }))
         }
 
-        self.db.executeParams(
+        let _ = self.db.executeParams(
             "INSERT INTO requests (collection_id, name, method, url, headers_json, params_json, body, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 SqlValue.Int(val: resolvedCollectionId),
@@ -271,7 +298,7 @@ export class PacemanStore {
             ]
         )?
 
-        let newId = self.db.scalarInt("SELECT last_insert_rowid()") catch => 0 ?? 0
+        let newId = self.db.lastInsertRowId()
 
         return ok(JsonValue.ofObject({
             "id": JsonValue.ofInt(newId),
@@ -284,7 +311,7 @@ export class PacemanStore {
     }
 
     fn deleteRequest(id: int) -> Result<Unit, string> {
-        self.db.executeParams("DELETE FROM requests WHERE id = ?", [SqlValue.Int(val: id)])?
+        let _ = self.db.executeParams("DELETE FROM requests WHERE id = ?", [SqlValue.Int(val: id)])?
         return ok()
     }
 
@@ -302,31 +329,36 @@ export class PacemanStore {
         errorMsg: string
     ) -> Result<int, string> {
         let now = time.now()
+        var newId = 0
 
-        self.db.executeParams(
-            "DELETE FROM history WHERE method = ? AND url = ?",
-            [SqlValue.Text(val: method), SqlValue.Text(val: url)]
-        )?
+        self.db.transaction(() -> Result<Unit, string> => {
+            let _ = self.db.executeParams(
+                "DELETE FROM history WHERE method = ? AND url = ?",
+                [SqlValue.Text(val: method), SqlValue.Text(val: url)]
+            )?
 
-        self.db.executeParams(
-            "INSERT INTO history (method, url, status, status_text, duration_ms, size_bytes, request_headers_json, request_body, response_headers_json, response_body, error_msg, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [
-                SqlValue.Text(val: method),
-                SqlValue.Text(val: url),
-                SqlValue.Int(val: status),
-                SqlValue.Text(val: statusText),
-                SqlValue.Int(val: durationMs),
-                SqlValue.Int(val: sizeBytes),
-                SqlValue.Text(val: reqHeadersJson),
-                SqlValue.Text(val: reqBody),
-                SqlValue.Text(val: resHeadersJson),
-                SqlValue.Text(val: resBody),
-                SqlValue.Text(val: errorMsg),
-                SqlValue.Int(val: now)
-            ]
-        )?
+            let _ = self.db.executeParams(
+                "INSERT INTO history (method, url, status, status_text, duration_ms, size_bytes, request_headers_json, request_body, response_headers_json, response_body, error_msg, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    SqlValue.Text(val: method),
+                    SqlValue.Text(val: url),
+                    SqlValue.Int(val: status),
+                    SqlValue.Text(val: statusText),
+                    SqlValue.Int(val: durationMs),
+                    SqlValue.Int(val: sizeBytes),
+                    SqlValue.Text(val: reqHeadersJson),
+                    SqlValue.Text(val: reqBody),
+                    SqlValue.Text(val: resHeadersJson),
+                    SqlValue.Text(val: resBody),
+                    SqlValue.Text(val: errorMsg),
+                    SqlValue.Int(val: now)
+                ]
+            )?
 
-        let newId = self.db.scalarInt("SELECT last_insert_rowid()") catch => 0 ?? 0
+            newId = self.db.lastInsertRowId()
+            return ok()
+        })?
+
         return ok(newId)
     }
 
@@ -337,24 +369,7 @@ export class PacemanStore {
             "SELECT id, method, url, status, status_text, duration_ms, size_bytes, request_headers_json, request_body, response_headers_json, response_body, error_msg, created_at FROM history ORDER BY id DESC LIMIT ?",
             [SqlValue.Int(val: limit)],
             (row: Row) -> Unit => {
-                let reqHeaders = json.parse(row.text(7)) catch => JsonValue.ofObject({})
-                let resHeaders = json.parse(row.text(9)) catch => JsonValue.ofObject({})
-
-                items.push(JsonValue.ofObject({
-                    "id": JsonValue.ofInt(row.int(0)),
-                    "method": JsonValue.ofString(row.text(1)),
-                    "url": JsonValue.ofString(row.text(2)),
-                    "status": JsonValue.ofInt(row.int(3)),
-                    "statusText": JsonValue.ofString(row.text(4)),
-                    "durationMs": JsonValue.ofInt(row.int(5)),
-                    "sizeBytes": JsonValue.ofInt(row.int(6)),
-                    "requestHeaders": reqHeaders,
-                    "requestBody": JsonValue.ofString(row.text(8)),
-                    "responseHeaders": resHeaders,
-                    "responseBody": JsonValue.ofString(row.text(10)),
-                    "error": JsonValue.ofString(row.text(11)),
-                    "createdAt": JsonValue.ofInt(row.int(12))
-                }))
+                items.push(_historyRowToJson(row))
             }
         )?
 
@@ -392,24 +407,7 @@ export class PacemanStore {
             "SELECT id, method, url, status, status_text, duration_ms, size_bytes, request_headers_json, request_body, response_headers_json, response_body, error_msg, created_at FROM history WHERE id = ? LIMIT 1",
             [SqlValue.Int(val: id)],
             (row: Row) -> Unit => {
-                let reqHeaders = json.parse(row.text(7)) catch => JsonValue.ofObject({})
-                let resHeaders = json.parse(row.text(9)) catch => JsonValue.ofObject({})
-
-                found = JsonValue.ofObject({
-                    "id": JsonValue.ofInt(row.int(0)),
-                    "method": JsonValue.ofString(row.text(1)),
-                    "url": JsonValue.ofString(row.text(2)),
-                    "status": JsonValue.ofInt(row.int(3)),
-                    "statusText": JsonValue.ofString(row.text(4)),
-                    "durationMs": JsonValue.ofInt(row.int(5)),
-                    "sizeBytes": JsonValue.ofInt(row.int(6)),
-                    "requestHeaders": reqHeaders,
-                    "requestBody": JsonValue.ofString(row.text(8)),
-                    "responseHeaders": resHeaders,
-                    "responseBody": JsonValue.ofString(row.text(10)),
-                    "error": JsonValue.ofString(row.text(11)),
-                    "createdAt": JsonValue.ofInt(row.int(12))
-                })
+                found = _historyRowToJson(row)
             }
         )?
 
@@ -417,7 +415,7 @@ export class PacemanStore {
     }
 
     fn deleteHistoryItem(id: int) -> Result<Unit, string> {
-        self.db.executeParams("DELETE FROM history WHERE id = ?", [SqlValue.Int(val: id)])?
+        let _ = self.db.executeParams("DELETE FROM history WHERE id = ?", [SqlValue.Int(val: id)])?
         return ok()
     }
 
