@@ -8,6 +8,7 @@ export extern "C" {
     fn gtk_window_new(windowType: c_int) -> Ptr
     fn gtk_window_set_title(window: Ptr, title: CStr) -> Unit
     fn gtk_window_set_default_size(window: Ptr, width: c_int, height: c_int) -> Unit
+    fn gtk_window_resize(window: Ptr, width: c_int, height: c_int) -> Unit
     fn gtk_window_get_size(window: Ptr, width: Ptr, height: Ptr) -> Unit
     fn gtk_window_get_position(window: Ptr, rootX: Ptr, rootY: Ptr) -> Unit
     fn gtk_window_move(window: Ptr, x: c_int, y: c_int) -> Unit
@@ -30,6 +31,7 @@ export extern "C" {
     fn gtk_window_unfullscreen(window: Ptr) -> Unit
     fn gtk_container_add(container: Ptr, widget: Ptr) -> Unit
     fn gtk_widget_set_size_request(widget: Ptr, width: c_int, height: c_int) -> Unit
+    fn gtk_widget_get_realized(widget: Ptr) -> c_int
     fn gtk_widget_get_window(widget: Ptr) -> Ptr
     fn gdk_window_get_state(window: Ptr) -> c_int
     fn gtk_widget_show_all(widget: Ptr) -> Unit

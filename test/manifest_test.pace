@@ -152,4 +152,14 @@ fn main() {
         ok(_) => assert(false, "invalid bundle section type should return error")
         error(e) => assert(e.contains("bundle"), "bundle section error should mention bundle")
     }
+
+    match HuskManifest.parse("[tool.husk.build]\nscheme = \"   \"\n") {
+        ok(_) => assert(false, "empty scheme should return error")
+        error(e) => assert(e.contains("scheme"), "empty scheme error should mention scheme")
+    }
+
+    match HuskManifest.parse("[tool.husk.build]\nspaEntry = \"\"\n") {
+        ok(_) => assert(false, "empty spaEntry should return error")
+        error(e) => assert(e.contains("spaEntry"), "empty spaEntry error should mention spaEntry")
+    }
 }

@@ -207,7 +207,12 @@ fn _sanitizeRelativePath(reqPath: string, entryRel: string) -> Result<string, st
 }
 
 /// Reads a static asset from `rootDir` as binary `Bytes`, rejecting `..` path traversal segments.
-export fn readAssetFromDir(rootDir: string, reqPath: string, spaFallback: bool = false, spaEntry: string = "index.html") -> Result<HuskAsset, string> {
+export fn readAssetFromDir(
+    rootDir: string,
+    reqPath: string,
+    spaFallback: bool = false,
+    spaEntry: string = "index.html"
+) -> Result<HuskAsset, string> {
     let entryRel = if spaEntry.startsWith("/") {
         spaEntry
     } else {
@@ -388,21 +393,46 @@ export fn resolveBundleFile(relPath: string, appName: string = "") -> string {
         if File.exists(siblingFile) {
             return siblingFile
         }
-
-        if !targetName.isEmpty {
-            let svgIcon = "${exeDir}/../share/icons/hicolor/scalable/apps/${targetName}.svg"
-
-            if relPath.toLower().endsWith(".svg") && File.exists(svgIcon) {
-                return svgIcon
-            }
-
-            let pngIcon = "${exeDir}/../share/icons/hicolor/256x256/apps/${targetName}.png"
-
-            if relPath.toLower().endsWith(".png") && File.exists(pngIcon) {
-                return pngIcon
-            }
-        }
     }
 
     return relPath
+}
+
+/// Resolves a bundled app icon next to the installed executable, falling back to
+/// standard Linux hicolor icon paths when no relative/sibling file exists.
+export fn resolveBundleIcon(iconPath: string, appName: string = "") -> string {
+    if iconPath.isEmpty {
+        return ""
+    }
+
+    let resolved = resolveBundleFile(iconPath, appName)
+
+    if File.exists(resolved) {
+        return resolved
+    }
+
+    let exeDir = _exeDir()
+
+    let targetName = if !appName.isEmpty {
+        appName
+    } else {
+        _exeName()
+    }
+
+    if !exeDir.isEmpty && !targetName.isEmpty {
+        let lower = iconPath.toLower()
+        let svgIcon = "${exeDir}/../share/icons/hicolor/scalable/apps/${targetName}.svg"
+
+        if lower.endsWith(".svg") && File.exists(svgIcon) {
+            return svgIcon
+        }
+
+        let pngIcon = "${exeDir}/../share/icons/hicolor/256x256/apps/${targetName}.png"
+
+        if lower.endsWith(".png") && File.exists(pngIcon) {
+            return pngIcon
+        }
+    }
+
+    return resolved
 }

@@ -60,9 +60,9 @@ import husk.platform.linux.ffi {
     gtk_native_dialog_run,
     gtk_show_uri_on_window,
     gtk_widget_destroy,
+    gtk_widget_get_realized,
     gtk_widget_get_window,
     gtk_widget_hide,
-    gtk_widget_set_size_request,
     gtk_widget_show_all,
     gtk_window_fullscreen,
     gtk_window_get_position,
@@ -73,6 +73,7 @@ import husk.platform.linux.ffi {
     gtk_window_move,
     gtk_window_new,
     gtk_window_present,
+    gtk_window_resize,
     gtk_window_set_decorated,
     gtk_window_set_default_size,
     gtk_window_set_geometry_hints,
@@ -126,6 +127,7 @@ import husk.platform.linux.scheme {
     finishSchemeResult,
 }
 import husk.protocol.asset { HuskAsset, HuskSchemeRequest }
+import husk.scope.scope { isAllowedExternalUrl }
 import husk.window.types { HuskFileFilter, HuskPosition, HuskSize }
 
 class _LinuxRuntimeState {
@@ -133,12 +135,14 @@ class _LinuxRuntimeState {
     var idleTasks: List<() -> Unit>
     var registeredSchemes: Set<string>
     var idleMutex: Ptr
+    var idleScheduled: bool
 
     fn init() {
         self.backends = []
         self.idleTasks = []
         self.registeredSchemes = Set()
         self.idleMutex = Ptr.zero()
+        self.idleScheduled = false
     }
 }
 
@@ -188,6 +192,60 @@ fn _findByWebView(webViewPtr: Ptr) -> LinuxWebKitBackend? {
     }
 
     return null
+}
+
+fn _applyGeometryHints(win: Ptr, minW: int, minH: int, maxW: int, maxH: int) -> Unit {
+    if win.isNull() {
+        return
+    }
+
+    unsafe {
+        let geom = g_malloc0(64.toU64())
+
+        if !geom.isNull() {
+            let i32Ptr = Ptr<i32>.cast(geom)
+            var mask = 0
+
+            if minW > 0 || minH > 0 {
+                let mw = if minW > 0 {
+                    minW
+                } else {
+                    0
+                }
+
+                let mh = if minH > 0 {
+                    minH
+                } else {
+                    0
+                }
+
+                i32Ptr.offset(0).write(mw.toI32())
+                i32Ptr.offset(1).write(mh.toI32())
+                mask = mask | 2
+            }
+
+            if maxW > 0 || maxH > 0 {
+                let xw = if maxW > 0 {
+                    maxW
+                } else {
+                    2147483647
+                }
+
+                let xh = if maxH > 0 {
+                    maxH
+                } else {
+                    2147483647
+                }
+
+                i32Ptr.offset(2).write(xw.toI32())
+                i32Ptr.offset(3).write(xh.toI32())
+                mask = mask | 4
+            }
+
+            gtk_window_set_geometry_hints(win, Ptr.zero(), geom, mask.toI32())
+            g_free(geom)
+        }
+    }
 }
 
 fn _applyWebViewBackground(webView: Ptr, color: string) -> bool {
@@ -319,7 +377,7 @@ fn _onDecidePolicy(webView: Ptr, decision: Ptr, decisionType: c_int, _userData: 
                 }
             }
 
-            if uri.startsWith("http://") || uri.startsWith("https://") {
+            if isAllowedExternalUrl(uri) {
                 unsafe {
                     webkit_policy_decision_ignore(decision)
                 }
@@ -428,6 +486,8 @@ fn _onIdleFlush(_data: Ptr) -> c_int {
         }
     }
 
+    _lrt.idleScheduled = false
+
     if _lrt.idleTasks.len > 0 {
         pending = _lrt.idleTasks
         _lrt.idleTasks = []
@@ -454,6 +514,10 @@ export class LinuxWebKitBackend with HuskBackend {
     var _closed: bool
     var _devTools: bool
     var _fullscreen: bool
+    var _minWidth: int
+    var _minHeight: int
+    var _maxWidth: int
+    var _maxHeight: int
     var _callbacks: HuskBackendCallbacks
 
     fn init(
@@ -470,6 +534,10 @@ export class LinuxWebKitBackend with HuskBackend {
         self._closed = false
         self._devTools = devTools
         self._fullscreen = fullscreen
+        self._minWidth = 0
+        self._minHeight = 0
+        self._maxWidth = 0
+        self._maxHeight = 0
         self._callbacks = callbacks
     }
 
@@ -503,13 +571,20 @@ export class LinuxWebKitBackend with HuskBackend {
         }
 
         _lrt.idleTasks.push(task)
+        let shouldSchedule = !_lrt.idleScheduled
+
+        if shouldSchedule {
+            _lrt.idleScheduled = true
+        }
 
         unsafe {
             if !m.isNull() {
                 g_mutex_unlock(m)
             }
 
-            let _ = g_idle_add(_onIdleFlush, Ptr.zero())
+            if shouldSchedule {
+                let _ = g_idle_add(_onIdleFlush, Ptr.zero())
+            }
         }
     }
 
@@ -525,51 +600,59 @@ export class LinuxWebKitBackend with HuskBackend {
         if !self._closed && !self._window.isNull() {
             unsafe {
                 gtk_window_set_default_size(self._window, width.toI32(), height.toI32())
+
+                if gtk_widget_get_realized(self._window).toInt() != 0 {
+                    gtk_window_resize(self._window, width.toI32(), height.toI32())
+                }
             }
         }
     }
 
     fn setMinSize(width: int, height: int) -> Unit {
         if !self._closed && !self._window.isNull() {
-            unsafe {
-                let geom = g_malloc0(64.toU64())
-
-                if !geom.isNull() {
-                    let i32Ptr = Ptr<i32>.cast(geom)
-
-                    if width > 0 && height > 0 {
-                        i32Ptr.offset(0).write(width.toI32())
-                        i32Ptr.offset(1).write(height.toI32())
-                        gtk_window_set_geometry_hints(self._window, Ptr.zero(), geom, 2.toI32())
-                    } else {
-                        gtk_window_set_geometry_hints(self._window, Ptr.zero(), geom, 0.toI32())
-                    }
-
-                    g_free(geom)
-                }
+            self._minWidth = if width > 0 {
+                width
+            } else {
+                0
             }
+
+            self._minHeight = if height > 0 {
+                height
+            } else {
+                0
+            }
+
+            _applyGeometryHints(
+                self._window,
+                self._minWidth,
+                self._minHeight,
+                self._maxWidth,
+                self._maxHeight
+            )
         }
     }
 
     fn setMaxSize(width: int, height: int) -> Unit {
         if !self._closed && !self._window.isNull() {
-            unsafe {
-                let geom = g_malloc0(64.toU64())
-
-                if !geom.isNull() {
-                    let i32Ptr = Ptr<i32>.cast(geom)
-
-                    if width > 0 && height > 0 {
-                        i32Ptr.offset(2).write(width.toI32())
-                        i32Ptr.offset(3).write(height.toI32())
-                        gtk_window_set_geometry_hints(self._window, Ptr.zero(), geom, 4.toI32())
-                    } else {
-                        gtk_window_set_geometry_hints(self._window, Ptr.zero(), geom, 0.toI32())
-                    }
-
-                    g_free(geom)
-                }
+            self._maxWidth = if width > 0 {
+                width
+            } else {
+                0
             }
+
+            self._maxHeight = if height > 0 {
+                height
+            } else {
+                0
+            }
+
+            _applyGeometryHints(
+                self._window,
+                self._minWidth,
+                self._minHeight,
+                self._maxWidth,
+                self._maxHeight
+            )
         }
     }
 
@@ -1200,7 +1283,19 @@ export fn createLinuxBackend(config: HuskConfig, callbacks: HuskBackendCallbacks
         }
 
         if config.minWidth > 0 || config.minHeight > 0 {
-            gtk_widget_set_size_request(win, config.minWidth.toI32(), config.minHeight.toI32())
+            b._minWidth = if config.minWidth > 0 {
+                config.minWidth
+            } else {
+                0
+            }
+
+            b._minHeight = if config.minHeight > 0 {
+                config.minHeight
+            } else {
+                0
+            }
+
+            _applyGeometryHints(win, b._minWidth, b._minHeight, b._maxWidth, b._maxHeight)
         }
 
         let resFlag = if config.resizable {

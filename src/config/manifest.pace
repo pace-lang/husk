@@ -7,6 +7,7 @@ import husk.protocol.asset {
     readAssetFromDir,
     resolveBundleAssetDir,
     resolveBundleFile,
+    resolveBundleIcon,
 }
 import husk.protocol.scheme
 import husk.window.window
@@ -22,7 +23,14 @@ export class HuskBuildConfig {
     var beforeDevCommand: string
     var beforeBuildCommand: string
 
-    fn init(devUrl: string = "", frontendDist: string = "dist", spaEntry: string = "index.html", scheme: string = "app", beforeDevCommand: string = "", beforeBuildCommand: string = "") {
+    fn init(
+        devUrl: string = "",
+        frontendDist: string = "dist",
+        spaEntry: string = "index.html",
+        scheme: string = "app",
+        beforeDevCommand: string = "",
+        beforeBuildCommand: string = ""
+    ) {
         self.devUrl = devUrl
         self.frontendDist = frontendDist
         self.spaEntry = spaEntry
@@ -42,7 +50,15 @@ export class HuskBundleConfig {
     var shortDescription: string
     var maintainer: string
 
-    fn init(active: bool = true, identifier: string = "", targets: List<string> = ["tar"], icon: string = "", categories: List<string> = ["Utility"], shortDescription: string = "", maintainer: string = "") {
+    fn init(
+        active: bool = true,
+        identifier: string = "",
+        targets: List<string> = ["tar"],
+        icon: string = "",
+        categories: List<string> = ["Utility"],
+        shortDescription: string = "",
+        maintainer: string = ""
+    ) {
         self.active = active
         self.identifier = identifier
         self.targets = targets
@@ -59,7 +75,11 @@ export class HuskManifest {
     var build: HuskBuildConfig
     var bundle: HuskBundleConfig
 
-    fn init(window: HuskConfig = HuskConfig(), build: HuskBuildConfig = HuskBuildConfig(), bundle: HuskBundleConfig = HuskBundleConfig()) {
+    fn init(
+        window: HuskConfig = HuskConfig(),
+        build: HuskBuildConfig = HuskBuildConfig(),
+        bundle: HuskBundleConfig = HuskBundleConfig()
+    ) {
         self.window = window
         self.build = build
         self.bundle = bundle
@@ -73,8 +93,11 @@ export class HuskManifest {
         let manifest = _manifestFromToml(doc)?
 
         if !manifest.window.icon.isEmpty {
-            let resolvedIcon = resolveBundleFile(manifest.window.icon)
-            manifest.window.icon = resolvedIcon
+            manifest.window.icon = resolveBundleIcon(manifest.window.icon)
+        }
+
+        if !manifest.bundle.icon.isEmpty {
+            manifest.bundle.icon = resolveBundleIcon(manifest.bundle.icon)
         }
 
         return ok(manifest)
@@ -226,7 +249,24 @@ fn _manifestFromToml(doc: TomlValue) -> Result<HuskManifest, string> {
     let icon = _strOr(tbl, "icon", "")?
     let openExternalLinks = _boolOr(tbl, "openExternalLinks", true)?
 
-    let cfg = HuskConfig(title, width, height, minWidth, minHeight, resizable, decorated, maximized, fullscreen, centered, devTools, userAgent, initScript, backgroundColor, icon, openExternalLinks)
+    let cfg = HuskConfig(
+        title,
+        width,
+        height,
+        minWidth,
+        minHeight,
+        resizable,
+        decorated,
+        maximized,
+        fullscreen,
+        centered,
+        devTools,
+        userAgent,
+        initScript,
+        backgroundColor,
+        icon,
+        openExternalLinks
+    )
 
     var buildCfg = HuskBuildConfig()
     let buildVal = tbl.get("build")
@@ -241,13 +281,30 @@ fn _manifestFromToml(doc: TomlValue) -> Result<HuskManifest, string> {
         let bt = buildTblOpt!
         let devUrl = _strOr(bt, "devUrl", "")?
         let frontendDist = _strOr(bt, "frontendDist", "dist")?
-        let spaEntry = _strOr(bt, "spaEntry", "index.html")?
+        let spaEntryRaw = _strOr(bt, "spaEntry", "index.html")?
+        let spaEntry = spaEntryRaw.trim()
         let schemeRaw = _strOr(bt, "scheme", "app")?
-        let scheme = schemeRaw.toLower()
+        let scheme = schemeRaw.trim().toLower()
+
+        if scheme.isEmpty {
+            return error("Expected non-empty string for 'scheme' in husk manifest")
+        }
+
+        if spaEntry.isEmpty {
+            return error("Expected non-empty string for 'spaEntry' in husk manifest")
+        }
+
         let beforeDevCommand = _strOr(bt, "beforeDevCommand", "")?
         let beforeBuildCommand = _strOr(bt, "beforeBuildCommand", "")?
 
-        buildCfg = HuskBuildConfig(devUrl, frontendDist, spaEntry, scheme, beforeDevCommand, beforeBuildCommand)
+        buildCfg = HuskBuildConfig(
+            devUrl,
+            frontendDist,
+            spaEntry,
+            scheme,
+            beforeDevCommand,
+            beforeBuildCommand
+        )
     }
 
     var bundleCfg = HuskBundleConfig()
@@ -270,7 +327,15 @@ fn _manifestFromToml(doc: TomlValue) -> Result<HuskManifest, string> {
         let shortDescription = _strOr(bnt, "shortDescription", "")?
         let maintainer = _strOr(bnt, "maintainer", "")?
 
-        bundleCfg = HuskBundleConfig(active, identifier, targets, bundleIcon, categories, shortDescription, maintainer)
+        bundleCfg = HuskBundleConfig(
+            active,
+            identifier,
+            targets,
+            bundleIcon,
+            categories,
+            shortDescription,
+            maintainer
+        )
     }
 
     return ok(HuskManifest(cfg, buildCfg, bundleCfg))
@@ -288,8 +353,18 @@ export extension HuskManifestExt on Husk {
         }
 
         let distDir = resolveBundleAssetDir(b.frontendDist)
-        let entry = b.spaEntry
-        let scheme = b.scheme
+
+        let entry = if b.spaEntry.trim().isEmpty {
+            "index.html"
+        } else {
+            b.spaEntry.trim()
+        }
+
+        let scheme = if b.scheme.trim().isEmpty {
+            "app"
+        } else {
+            b.scheme.trim().toLower()
+        }
 
         let _ = self.registerScheme(scheme, (reqPath: string) -> Result<HuskAsset, string> => {
             return readAssetFromDir(distDir, reqPath, true, entry)
