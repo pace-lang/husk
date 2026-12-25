@@ -9,48 +9,33 @@ import husk.platform.linux.desktop {
 }
 import husk.platform.linux.dialogs { applyFilters, runFileChooser }
 import husk.platform.linux.ffi {
-    g_bytes_new,
-    g_bytes_unref,
     g_cclosure_new,
-    g_error_free,
-    g_error_new_literal,
     g_free,
     g_free_cstr,
     g_idle_add,
     g_malloc,
     g_malloc0,
-    g_memory_input_stream_new_from_bytes,
     g_mutex_init,
     g_mutex_lock,
     g_mutex_unlock,
     g_object_unref,
-    g_quark_from_string,
     g_set_application_name,
     g_set_prgname,
     g_signal_connect_closure,
     g_signal_connect_data,
     g_signal_connect_object,
     g_slist_free,
-    g_slist_length,
-    g_slist_nth_data,
     gdk_atom_intern,
-    gdk_window_get_state,
     gdk_rgba_parse,
+    gdk_window_get_state,
     gtk_clipboard_get,
     gtk_clipboard_set_text,
     gtk_clipboard_wait_for_text,
     gtk_container_add,
     gtk_dialog_run,
-    gtk_file_chooser_add_filter,
-    gtk_file_chooser_get_filename,
     gtk_file_chooser_get_filenames,
     gtk_file_chooser_native_new,
-    gtk_file_chooser_set_current_name,
-    gtk_file_chooser_set_do_overwrite_confirmation,
     gtk_file_chooser_set_select_multiple,
-    gtk_file_filter_add_pattern,
-    gtk_file_filter_new,
-    gtk_file_filter_set_name,
     gtk_init_check,
     gtk_main,
     gtk_main_level,
@@ -84,16 +69,14 @@ import husk.platform.linux.ffi {
     gtk_window_unfullscreen,
     gtk_window_unmaximize,
     jsc_value_to_string,
-    webkit_javascript_result_get_js_value,
     webkit_hit_test_result_context_is_editable,
+    webkit_javascript_result_get_js_value,
     webkit_navigation_action_get_request,
     webkit_navigation_policy_decision_get_navigation_action,
     webkit_policy_decision_ignore,
     webkit_settings_set_enable_developer_extras,
     webkit_settings_set_user_agent,
     webkit_uri_request_get_uri,
-    webkit_uri_scheme_request_finish,
-    webkit_uri_scheme_request_finish_error,
     webkit_uri_scheme_request_get_path,
     webkit_uri_scheme_request_get_scheme,
     webkit_uri_scheme_request_get_uri,
@@ -1065,23 +1048,21 @@ export class LinuxWebKitBackend with HuskBackend {
             }
 
             if !listHead.isNull() {
-                let count = unsafe {
-                    g_slist_length(listHead)
-                }.toInt()
+                var node = listHead
 
-                var i = 0
-
-                while i < count {
+                while !node.isNull() {
                     unsafe {
-                        let cPath = g_slist_nth_data(listHead, i.toU32())
+                        let nodePtr = Ptr<Ptr>.cast(node)
+                        let rawData = nodePtr.read()
 
-                        if !cPath.isNull() {
+                        if !rawData.isNull() {
+                            let cPath = Ptr<CStr>.cast(nodePtr).read()
                             outPaths.push(cPath.toString())
-                            g_free_cstr(cPath)
+                            g_free(rawData)
                         }
-                    }
 
-                    i = i + 1
+                        node = nodePtr.offset(1).read()
+                    }
                 }
 
                 unsafe {

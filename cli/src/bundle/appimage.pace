@@ -1,7 +1,7 @@
 /// Linux AppImage bundler (requires `appimagetool` on `PATH`).
 
 import husk
-import pace_husk.bundle.meta { PackageMeta, desktopEntryContent, iconExtension }
+import pace_husk.bundle.meta { PackageMeta, stageBundleFiles }
 import pace_husk.util { shellEscape }
 import std.io { Directory, File }
 import std.process as process
@@ -15,8 +15,6 @@ export fn bundleAppImage(meta: PackageMeta, manifest: HuskManifest, binPath: str
 
     let appDir = "build/bundle/appimage/${meta.name}.AppDir"
     let outFile = "build/bundle/${meta.name}-${meta.version}-${arch}.AppImage"
-    let iconPath = manifest.bundle.icon
-    let ext = iconExtension(iconPath)
 
     let _ = process.exec("rm -rf ${shellEscape(appDir)}")
 
@@ -29,34 +27,19 @@ export fn bundleAppImage(meta: PackageMeta, manifest: HuskManifest, binPath: str
         }
     }
 
-    let copyBin = process.exec("cp ${shellEscape(binPath)} ${shellEscape("${appDir}/${meta.name}")} && chmod 755 ${shellEscape("${appDir}/${meta.name}")}") catch => 1
-
-    if copyBin != 0 {
-        println("[husk] Error: failed to copy binary into AppDir")
+    if stageBundleFiles(
+        meta,
+        manifest,
+        binPath,
+        "${appDir}/${meta.name}",
+        appDir,
+        appDir,
+        "${appDir}/${meta.name}.desktop",
+        meta.name,
+        "AppDir"
+    ) != 0 {
         return 1
     }
-
-    let distDir = manifest.build.frontendDist
-
-    if !distDir.isEmpty && Directory.exists(distDir) {
-        let copyDist = process.exec("cp -r ${shellEscape(distDir)} ${shellEscape("${appDir}/dist")}") catch => 1
-
-        if copyDist != 0 {
-            println("[husk] Error: failed to copy frontendDist '${distDir}' into AppDir")
-            return 1
-        }
-    }
-
-    if File.exists("pace.toml") {
-        let _ = process.exec("cp pace.toml ${shellEscape("${appDir}/pace.toml")}")
-    }
-
-    if !iconPath.isEmpty && File.exists(iconPath) {
-        let _ = process.exec("cp ${shellEscape(iconPath)} ${shellEscape("${appDir}/${meta.name}.${ext}")}")
-    }
-
-    let desktop = desktopEntryContent(meta.name, manifest.window.title, meta.name, manifest.bundle.categories)
-    let _ = File.writeText("${appDir}/${meta.name}.desktop", desktop)
 
     let d = "\$"
     let appRun = "#!/bin/sh\nHERE=\"${d}(dirname \"${d}(readlink -f \"${d}0\")\")\"\nexport HUSK_DIST_DIR=\"${d}HERE/dist\"\nexec \"${d}HERE/${meta.name}\" \"${d}@\"\n"

@@ -1,6 +1,9 @@
 /// Package metadata and architecture helpers for `pace husk bundle`.
 
+import husk
 import husk.platform.linux.desktop { slugifyAppId }
+import pace_husk.util { shellEscape }
+import std.io { Directory, File }
 import std.process as process
 import std.toml as toml
 
@@ -105,4 +108,50 @@ export fn desktopEntryContent(appName: string, title: string, execName: string, 
         "Utility;"
     }
     return "[Desktop Entry]\nType=Application\nName=${safeTitle}\nExec=${execName}\nIcon=${appName}\nCategories=${cats}\nStartupWMClass=${wmClass}\nTerminal=false\n"
+}
+
+/// Copies the built binary, `frontendDist`, `pace.toml`, icon, and writes the `.desktop` file.
+export fn stageBundleFiles(
+    meta: PackageMeta,
+    manifest: HuskManifest,
+    binPath: string,
+    binDestPath: string,
+    shareDir: string,
+    iconDir: string,
+    desktopPath: string,
+    execName: string,
+    label: string
+) -> int {
+    let copyBin = process.exec("cp ${shellEscape(binPath)} ${shellEscape(binDestPath)} && chmod 755 ${shellEscape(binDestPath)}") catch => 1
+
+    if copyBin != 0 {
+        println("[husk] Error: failed to copy binary into ${label}")
+        return 1
+    }
+
+    let distDir = manifest.build.frontendDist
+
+    if !distDir.isEmpty && Directory.exists(distDir) {
+        let copyDist = process.exec("cp -r ${shellEscape(distDir)} ${shellEscape("${shareDir}/dist")}") catch => 1
+
+        if copyDist != 0 {
+            println("[husk] Error: failed to copy frontendDist '${distDir}' into ${label}")
+            return 1
+        }
+    }
+
+    if File.exists("pace.toml") {
+        let _ = process.exec("cp pace.toml ${shellEscape("${shareDir}/pace.toml")}")
+    }
+
+    let iconPath = manifest.bundle.icon
+
+    if !iconPath.isEmpty && File.exists(iconPath) {
+        let ext = iconExtension(iconPath)
+        let _ = process.exec("cp ${shellEscape(iconPath)} ${shellEscape("${iconDir}/${meta.name}.${ext}")}")
+    }
+
+    let desktop = desktopEntryContent(meta.name, manifest.window.title, execName, manifest.bundle.categories)
+    let _ = File.writeText(desktopPath, desktop)
+    return 0
 }

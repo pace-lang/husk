@@ -5,7 +5,7 @@ import std.io { Directory, File }
 
 export fn slugifyAppId(title: string) -> string {
     let lower = title.trim().toLower()
-    var out = ""
+    var parts: List<string> = []
     var prevDash = true
     var i = 0
 
@@ -14,11 +14,11 @@ export fn slugifyAppId(title: string) -> string {
         let isAlnum = b >= 97 && b <= 122 || b >= 48 && b <= 57
 
         if isAlnum {
-            out = "${out}${lower.sliceBytes(i, i + 1)}"
+            parts.push(lower.sliceBytes(i, i + 1))
             prevDash = false
         } else {
             if !prevDash {
-                out = "${out}-"
+                parts.push("-")
                 prevDash = true
             }
         }
@@ -26,15 +26,15 @@ export fn slugifyAppId(title: string) -> string {
         i = i + 1
     }
 
-    while out.endsWith("-") {
-        out = out.sliceBytes(0, out.byteLen - 1)
+    while parts.len > 0 && parts[parts.len - 1] == "-" {
+        let _ = parts.removeAt(parts.len - 1)
     }
 
-    if out.isEmpty {
+    if parts.len == 0 {
         return "husk-app"
     }
 
-    return out
+    return parts.join("")
 }
 
 export fn resolveAbsIconPath(iconPath: string) -> string {

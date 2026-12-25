@@ -228,27 +228,28 @@ export fn readAssetFromDir(
     }
 
     var fullPath = "${base}${rel}"
+    let relMime = mimeTypeForPath(rel)
+    var resolvedMime = relMime
 
     if Directory.exists(fullPath) {
         let indexPath = "${fullPath}/index.html"
 
         if File.exists(indexPath) {
             fullPath = indexPath
-        } else {
-            if spaFallback {
-                fullPath = "${base}${entryRel}"
-            } else {
-                return error("Asset path is a directory: ${rel}")
-            }
-        }
-    } else {
-        if spaFallback && !File.exists(fullPath) && mimeTypeForPath(rel) == "application/octet-stream" {
+            resolvedMime = "text/html"
+        } else if spaFallback {
             fullPath = "${base}${entryRel}"
+            resolvedMime = mimeTypeForPath(entryRel)
+        } else {
+            return error("Asset path is a directory: ${rel}")
         }
+    } else if spaFallback && relMime == "application/octet-stream" && !File.exists(fullPath) {
+        fullPath = "${base}${entryRel}"
+        resolvedMime = mimeTypeForPath(entryRel)
     }
 
     let bytes = File.readBytes(fullPath)?
-    return ok(HuskAsset.fromBytes(bytes, mimeTypeForPath(fullPath)))
+    return ok(HuskAsset.fromBytes(bytes, resolvedMime))
 }
 
 fn _dirNameOf(path: string) -> string {

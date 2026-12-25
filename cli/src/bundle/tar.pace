@@ -1,9 +1,9 @@
 /// Portable `.tar.gz` bundler for Linux Husk apps.
 
 import husk
-import pace_husk.bundle.meta { PackageMeta, desktopEntryContent, iconExtension }
+import pace_husk.bundle.meta { PackageMeta, stageBundleFiles }
 import pace_husk.util { shellEscape }
-import std.io { Directory, File }
+import std.io { Directory }
 import std.process as process
 
 export fn bundleTar(meta: PackageMeta, manifest: HuskManifest, binPath: string, arch: string) -> int {
@@ -22,37 +22,19 @@ export fn bundleTar(meta: PackageMeta, manifest: HuskManifest, binPath: string, 
         }
     }
 
-    let copyBin = process.exec("cp ${shellEscape(binPath)} ${shellEscape("${stageDir}/${meta.name}")} && chmod +x ${shellEscape("${stageDir}/${meta.name}")}") catch => 1
-
-    if copyBin != 0 {
-        println("[husk] Error: failed to copy binary to tar staging dir")
+    if stageBundleFiles(
+        meta,
+        manifest,
+        binPath,
+        "${stageDir}/${meta.name}",
+        stageDir,
+        stageDir,
+        "${stageDir}/${meta.name}.desktop",
+        "./${meta.name}",
+        "tar staging dir"
+    ) != 0 {
         return 1
     }
-
-    let distDir = manifest.build.frontendDist
-
-    if !distDir.isEmpty && Directory.exists(distDir) {
-        let copyDist = process.exec("cp -r ${shellEscape(distDir)} ${shellEscape("${stageDir}/dist")}") catch => 1
-
-        if copyDist != 0 {
-            println("[husk] Error: failed to copy frontendDist '${distDir}' to tar staging dir")
-            return 1
-        }
-    }
-
-    if File.exists("pace.toml") {
-        let _ = process.exec("cp pace.toml ${shellEscape("${stageDir}/pace.toml")}")
-    }
-
-    let iconPath = manifest.bundle.icon
-
-    if !iconPath.isEmpty && File.exists(iconPath) {
-        let ext = iconExtension(iconPath)
-        let _ = process.exec("cp ${shellEscape(iconPath)} ${shellEscape("${stageDir}/${meta.name}.${ext}")}")
-    }
-
-    let desktop = desktopEntryContent(meta.name, manifest.window.title, "./${meta.name}", manifest.bundle.categories)
-    let _ = File.writeText("${stageDir}/${meta.name}.desktop", desktop)
 
     let tarCode = process.exec("tar -czf ${shellEscape(outFile)} -C ${shellEscape("build/bundle/tar")} ${shellEscape(pkgName)}") catch => 1
 
