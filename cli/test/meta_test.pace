@@ -1,0 +1,38 @@
+import pace_husk.bundle.meta { desktopEntryContent, iconExtension, loadPackageMeta }
+
+fn main() {
+    // iconExtension
+    assert(iconExtension("assets/app.svg") == "svg", "svg extension")
+    assert(iconExtension("assets/APP.SVG") == "svg", "uppercase svg extension")
+    assert(iconExtension("assets/app.png") == "png", "png extension")
+    assert(iconExtension("assets/APP.PNG") == "png", "uppercase png extension")
+    assert(iconExtension("assets/app.ico") == "svg", "unknown extension falls back to svg")
+
+    // desktopEntryContent
+    let entry = desktopEntryContent("my_app", "My Cool App", "my_app", ["Development", "Utility"])
+    assert(entry.contains("[Desktop Entry]"), "desktop entry header")
+    assert(entry.contains("Name=My Cool App"), "desktop entry name")
+    assert(entry.contains("Exec=my_app"), "desktop entry exec")
+    assert(entry.contains("Icon=my_app"), "desktop entry icon")
+    assert(entry.contains("Categories=Development;Utility;"), "desktop entry categories")
+    assert(entry.contains("StartupWMClass=my-cool-app"), "StartupWMClass matches slugified title")
+
+    let defaultCats = desktopEntryContent("demo", "Demo\nTitle", "demo", [])
+    assert(defaultCats.contains("Categories=Utility;"), "default category should be Utility;")
+    assert(defaultCats.contains("Name=Demo Title"), "newlines in title should be sanitized")
+
+    // loadPackageMeta against cli's own pace.toml
+    match loadPackageMeta("pace.toml") {
+        ok(meta) => {
+            assert(meta.name == "pace_husk", "loadPackageMeta should read package name")
+            assert(meta.version == "0.1.0", "loadPackageMeta should read package version")
+        }
+        error(e) => assert(false, "loadPackageMeta should succeed on cli/pace.toml: ${e}")
+    }
+
+    // missing file error
+    match loadPackageMeta("does-not-exist.toml") {
+        ok(_) => assert(false, "missing pace.toml should return error")
+        error(e) => assert(e.len > 0, "missing pace.toml error should be non-empty")
+    }
+}

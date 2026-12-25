@@ -30,6 +30,7 @@ fn main() {
                 .setSize(640, 480)
                 .setMinSize(300, 200)
                 .setMaxSize(1920, 1080)
+                .setMinSize(320, 0)
                 .setMaxSize(0, 0)
                 .setPosition(100, 100)
                 .focus()
@@ -65,8 +66,19 @@ fn main() {
                 .bindAsync("async_echo", (raw: string, reply: HuskReply) -> Unit => {
                     reply.resolveString(raw)
                 })
+            assert(p._handlers.get("ping") != null, "bind should register sync handler")
+            assert(p._handlers.get("echo") != null, "bindString should register sync handler")
+            assert(p._handlers.get("noop") != null, "bindUnit should register sync handler")
+            assert(
+                p._asyncHandlers.get("async_echo") != null,
+                "bindAsync should register async handler"
+            )
+            let _ = p
                 .unbind("ping")
                 .unbind("async_echo")
+            assert(p._handlers.get("ping") == null, "unbind should remove sync handler")
+            assert(p._asyncHandlers.get("async_echo") == null, "unbind should remove async handler")
+            let _ = p
                 .reload()
                 .navigate("about:blank")
                 .setHtml("<html><head><title>Test</title></head><body><h1>Husk</h1></body></html>")
@@ -125,6 +137,22 @@ fn main() {
                 "closed husk confirmDialog should return false"
             )
             assert(p.getClipboard() == null, "closed husk getClipboard should return null")
+            match p.eval("1 + 1") {
+                ok(_) => assert(false, "closed husk eval should return error")
+                error(e) => assert(e.contains("closed"), "closed eval error should mention closed")
+            }
+            match p.emit("tick", "{}") {
+                ok(_) => assert(false, "closed husk emit should return error")
+                error(e) => assert(e.contains("closed"), "closed emit error should mention closed")
+            }
+            var closedEvalFailed = false
+            p.evalAsync("1 + 1", (res: Result<string, string>) -> Unit => {
+                closedEvalFailed = match res {
+                    ok(_) => false
+                    error(_) => true
+                }
+            })
+            assert(closedEvalFailed, "closed husk evalAsync should invoke callback with error")
         }
         error(msg) => {
             assert(msg.len > 0, "headless error message should be non-empty")
