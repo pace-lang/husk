@@ -66,6 +66,7 @@ export trait HuskBackend {
     fn getUrl() -> string
     fn eval(js: string) -> Result<Unit, string>
     fn addInitScript(js: string) -> Unit
+    fn setBindingScript(js: string) -> Unit
     fn registerScheme(scheme: string) -> Unit
     fn openFileDialog(title: string, filters: List<HuskFileFilter>) -> string?
     fn openFilesDialog(title: string, filters: List<HuskFileFilter>) -> List<string>

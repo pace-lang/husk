@@ -83,6 +83,7 @@ import husk.platform.linux.ffi {
     webkit_uri_scheme_request_get_web_view,
     webkit_user_content_manager_add_script,
     webkit_user_content_manager_register_script_message_handler,
+    webkit_user_content_manager_remove_all_scripts,
     webkit_user_script_new,
     webkit_user_script_unref,
     webkit_web_context_register_uri_scheme,
@@ -501,6 +502,8 @@ export class LinuxWebKitBackend with HuskBackend {
     var _minHeight: int
     var _maxWidth: int
     var _maxHeight: int
+    var _bindingScript: string
+    var _userInitScripts: List<string>
     var _callbacks: HuskBackendCallbacks
 
     fn init(
@@ -521,7 +524,47 @@ export class LinuxWebKitBackend with HuskBackend {
         self._minHeight = 0
         self._maxWidth = 0
         self._maxHeight = 0
+        self._bindingScript = ""
+        self._userInitScripts = []
         self._callbacks = callbacks
+    }
+
+    fn _addUserScriptRaw(js: string) -> Unit {
+        if !self._closed && !self._ucm.isNull() && !js.isEmpty {
+            unsafe {
+                // WEBKIT_USER_CONTENT_INJECT_TOP_FRAME (1), WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START (0)
+                let script = webkit_user_script_new(
+                    js.asCStr(),
+                    1.toI32(),
+                    0.toI32(),
+                    Ptr.zero(),
+                    Ptr.zero()
+                )
+
+                webkit_user_content_manager_add_script(self._ucm, script)
+                webkit_user_script_unref(script)
+            }
+        }
+    }
+
+    fn _rebuildInitScripts() -> Unit {
+        if self._closed || self._ucm.isNull() {
+            return
+        }
+
+        unsafe {
+            webkit_user_content_manager_remove_all_scripts(self._ucm)
+        }
+
+        self._addUserScriptRaw(IPC_BOOTSTRAP_JS)
+
+        if !self._bindingScript.isEmpty {
+            self._addUserScriptRaw(self._bindingScript)
+        }
+
+        for s in self._userInitScripts {
+            self._addUserScriptRaw(s)
+        }
     }
 
     fn runLoop() -> Unit {
@@ -965,19 +1008,15 @@ export class LinuxWebKitBackend with HuskBackend {
 
     fn addInitScript(js: string) -> Unit {
         if !self._closed && !self._ucm.isNull() && !js.isEmpty {
-            unsafe {
-                // WEBKIT_USER_CONTENT_INJECT_TOP_FRAME (1), WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START (0)
-                let script = webkit_user_script_new(
-                    js.asCStr(),
-                    1.toI32(),
-                    0.toI32(),
-                    Ptr.zero(),
-                    Ptr.zero()
-                )
+            self._userInitScripts.push(js)
+            self._addUserScriptRaw(js)
+        }
+    }
 
-                webkit_user_content_manager_add_script(self._ucm, script)
-                webkit_user_script_unref(script)
-            }
+    fn setBindingScript(js: string) -> Unit {
+        if !self._closed && !self._ucm.isNull() {
+            self._bindingScript = js
+            self._rebuildInitScripts()
         }
     }
 
@@ -1203,6 +1242,9 @@ export class LinuxWebKitBackend with HuskBackend {
 
 /// Creates a GTK3 + WebKitGTK `LinuxWebKitBackend` instance.
 export fn createLinuxBackend(config: HuskConfig, callbacks: HuskBackendCallbacks) -> Result<dyn HuskBackend, string> {
+    // Initialize idle mutex on the main thread before any window/callback/thread can exist.
+    let _ = _ensureIdleMutex()
+
     let appId = slugifyAppId(config.title)
     let absIcon = resolveAbsIconPath(config.icon)
 
@@ -1251,7 +1293,6 @@ export fn createLinuxBackend(config: HuskConfig, callbacks: HuskBackendCallbacks
         webkit_web_view_get_user_content_manager(webView)
     }
 
-    let _ = _ensureIdleMutex()
     let b = LinuxWebKitBackend(win, webView, ucm, config.devTools, config.fullscreen, callbacks)
     _lrt.backends.push(b)
 
@@ -1337,16 +1378,8 @@ export fn createLinuxBackend(config: HuskConfig, callbacks: HuskBackendCallbacks
             webkit_user_script_unref(bootScript)
 
             if !config.initScript.isEmpty {
-                let userScript = webkit_user_script_new(
-                    config.initScript.asCStr(),
-                    1.toI32(),
-                    0.toI32(),
-                    Ptr.zero(),
-                    Ptr.zero()
-                )
-
-                webkit_user_content_manager_add_script(ucm, userScript)
-                webkit_user_script_unref(userScript)
+                b._userInitScripts.push(config.initScript)
+                b._addUserScriptRaw(config.initScript)
             }
 
             let _ = g_signal_connect_data(

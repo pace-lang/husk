@@ -5,20 +5,40 @@ import husk.ipc.reply { HuskReply }
 import std.json as json
 import std.json { JsonValue }
 
+fn _syncBindingShims(p: Husk) -> Unit {
+    if p.isClosed() {
+        return
+    }
+
+    var parts: List<string> = []
+
+    for name in p._handlers.keys() {
+        let nameLit = json.encode(name)
+        parts.push("window[${nameLit}] = function(arg) { return window.husk.invoke(${nameLit}, arg); };")
+    }
+
+    for name in p._asyncHandlers.keys() {
+        let nameLit = json.encode(name)
+        parts.push("window[${nameLit}] = function(arg) { return window.husk.invoke(${nameLit}, arg); };")
+    }
+
+    p._backend.setBindingScript(parts.join("\n"))
+}
+
 fn _installJsBindingShim(p: Husk, name: string) -> Unit {
     if !p.isClosed() {
+        _syncBindingShims(p)
         let nameLit = json.encode(name)
         let shim = "window[${nameLit}] = function(arg) { return window.husk.invoke(${nameLit}, arg); };"
-        p._backend.addInitScript(shim)
         let _ = p._backend.eval(shim)
     }
 }
 
 fn _uninstallJsBindingShim(p: Husk, name: string) -> Unit {
     if !p.isClosed() {
+        _syncBindingShims(p)
         let nameLit = json.encode(name)
         let js = "try { delete window[${nameLit}]; } catch (_) {}"
-        p._backend.addInitScript(js)
         let _ = p._backend.eval(js)
     }
 }

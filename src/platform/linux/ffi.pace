@@ -165,6 +165,7 @@ export extern "C" {
     fn webkit_settings_set_user_agent(settings: Ptr, userAgent: CStr) -> Unit
     fn webkit_user_content_manager_register_script_message_handler(manager: Ptr, name: CStr) -> c_int
     fn webkit_user_content_manager_add_script(manager: Ptr, script: Ptr) -> Unit
+    fn webkit_user_content_manager_remove_all_scripts(manager: Ptr) -> Unit
     fn webkit_user_script_new(
         source: CStr,
         injectedFrames: c_int,
