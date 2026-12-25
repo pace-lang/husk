@@ -4,7 +4,7 @@ import husk
 import paceman.store { PacemanStore }
 import std.env as env
 import std.http as http
-import std.io { File }
+import std.io { Directory, File }
 import std.json as json
 import std.json { JsonValue }
 import std.time as time
@@ -149,6 +149,10 @@ fn _getWorkerStore(dbPath: string) -> PacemanStore? {
 
 actor HttpWorker {
     var dbPath: string = "paceman.db"
+
+    fn setDbPath(path: string) -> Unit {
+        self.dbPath = path
+    }
 
     fn send(paramsJson: string, reply: HuskReply) -> Unit {
         let parsed = match json.parse(paramsJson) {
@@ -466,10 +470,34 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker) -> Unit {
     })
 }
 
+fn _defaultDbPath() -> string {
+    let xdg = env.get("XDG_DATA_HOME")
+    var dataDir = ""
+
+    if xdg != null && !xdg!.trim().isEmpty {
+        dataDir = "${xdg!.trim()}/paceman"
+    } else {
+        let home = env.get("HOME")
+
+        if home != null && !home!.trim().isEmpty {
+            dataDir = "${home!.trim()}/.local/share/paceman"
+        }
+    }
+
+    if dataDir.isEmpty {
+        return "paceman.db"
+    }
+
+    let _ = Directory.makeAll(dataDir)
+    return "${dataDir}/paceman.db"
+}
+
 fn main() {
-    match PacemanStore.open("paceman.db") {
+    let dbPath = _defaultDbPath()
+
+    match PacemanStore.open(dbPath) {
         error(err) => {
-            println("Failed to open SQLite store: ${err}")
+            println("Failed to open SQLite store at '${dbPath}': ${err}")
         }
         ok(store) => {
             let manifest = match HuskManifest.load("pace.toml") {
@@ -478,6 +506,7 @@ fn main() {
             }
             let useDev = env.get("HUSK_DEV") == "1"
             let worker = HttpWorker()
+            worker.setDbPath(dbPath)
             match Husk.create(manifest.window) {
                 ok(p) => {
                     _registerBindings(p, store, worker)

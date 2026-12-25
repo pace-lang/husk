@@ -68,6 +68,8 @@ function highlightJsonLine(line: string, lineIndex: number) {
   return nodes
 }
 
+const MAX_HIGHLIGHT_CHARS = 200_000
+
 export function CodeViewer({
   content,
   highlightJson = true,
@@ -77,8 +79,25 @@ export function CodeViewer({
   highlightJson?: boolean
   className?: string
 }) {
-  const lines = useMemo(() => content.split("\n"), [content])
+  const isLarge = content.length > MAX_HIGHLIGHT_CHARS
+  const lines = useMemo(
+    () => (isLarge ? [] : content.split("\n")),
+    [content, isLarge],
+  )
   const gutterWidth = Math.max(2, String(lines.length).length)
+
+  if (isLarge) {
+    return (
+      <div
+        className={`overflow-auto font-mono text-[12.5px] leading-[1.6] ${className}`}
+      >
+        <div className="border-b border-border/60 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-300">
+          Response exceeds 200 KB; showing plain text without syntax highlighting.
+        </div>
+        <pre className="p-3 whitespace-pre text-[#e6e4e0]">{content}</pre>
+      </div>
+    )
+  }
 
   return (
     <div

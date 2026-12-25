@@ -145,6 +145,15 @@ function countActiveRows(rows: KeyValueRow[]): number {
   return rows.filter((r) => r.enabled && r.key.trim() !== "").length
 }
 
+function encodeBase64Utf8(value: string): string {
+  const bytes = new TextEncoder().encode(value)
+  let binary = ""
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i])
+  }
+  return btoa(binary)
+}
+
 function PacemanApp() {
   const queryClient = useQueryClient()
   const initializedRef = useRef(false)
@@ -154,7 +163,7 @@ function PacemanApp() {
   const [splitLayout, setSplitLayout] = useState<"horizontal" | "vertical">(
     "horizontal",
   )
-  const [isMaximized, setIsMaximized] = useState(false)
+  const [isMaximized, setIsMaximized] = useState(true)
   const [statusNote, setStatusNote] = useState("Ready")
   const [copied, setCopied] = useState(false)
 
@@ -333,6 +342,14 @@ function PacemanApp() {
 
   const handleCloseTab = useCallback(
     (tabKey: string) => {
+      const target = tabs.find((t) => t.tabKey === tabKey)
+      if (target?.dirty) {
+        const label = target.name.trim() || "Untitled Request"
+        const confirmed = window.confirm(
+          `Discard unsaved changes to "${label}"?`,
+        )
+        if (!confirmed) return
+      }
       setTabs((prev) => {
         if (prev.length === 1) {
           const fresh = createBlankTab(getDefaultCollectionId(collections))
@@ -432,21 +449,26 @@ function PacemanApp() {
     }
 
     const effectiveHeaders = [...activeTab.headers]
-    if (activeTab.authMode === "bearer" && activeTab.bearerToken.trim()) {
-      effectiveHeaders.push({
-        key: "Authorization",
-        value: `Bearer ${activeTab.bearerToken.trim()}`,
-        enabled: true,
-      })
-    } else if (
-      activeTab.authMode === "basic" &&
-      (activeTab.basicUser || activeTab.basicPass)
-    ) {
-      effectiveHeaders.push({
-        key: "Authorization",
-        value: `Basic ${btoa(`${activeTab.basicUser}:${activeTab.basicPass}`)}`,
-        enabled: true,
-      })
+    const hasAuthHeader = effectiveHeaders.some(
+      (r) => r.enabled && r.key.trim().toLowerCase() === "authorization",
+    )
+    if (!hasAuthHeader) {
+      if (activeTab.authMode === "bearer" && activeTab.bearerToken.trim()) {
+        effectiveHeaders.push({
+          key: "Authorization",
+          value: `Bearer ${activeTab.bearerToken.trim()}`,
+          enabled: true,
+        })
+      } else if (
+        activeTab.authMode === "basic" &&
+        (activeTab.basicUser || activeTab.basicPass)
+      ) {
+        effectiveHeaders.push({
+          key: "Authorization",
+          value: `Basic ${encodeBase64Utf8(`${activeTab.basicUser}:${activeTab.basicPass}`)}`,
+          enabled: true,
+        })
+      }
     }
 
     const targetTabKey = activeTab.tabKey
@@ -467,13 +489,12 @@ function PacemanApp() {
           ? `Error: ${res.error}`
           : `${res.status} ${res.statusText} · ${res.durationMs}ms`,
       )
-      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.history })
     } catch (err) {
       setStatusNote(err instanceof Error ? err.message : String(err))
     } finally {
       updateTab(targetTabKey, { isSending: false })
     }
-  }, [activeTab, queryClient, updateTab])
+  }, [activeTab, updateTab])
 
   const handlePrettifyBody = () => {
     const trimmed = activeTab.body.trim()
@@ -580,7 +601,9 @@ function PacemanApp() {
         void handleSend()
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
         e.preventDefault()
-        if (ipcConnected && activeTab) saveMutation.mutate(activeTab)
+        if (ipcConnected && activeTab && !saveMutation.isPending) {
+          saveMutation.mutate(activeTab)
+        }
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "t") {
         e.preventDefault()
         handleNewTab()

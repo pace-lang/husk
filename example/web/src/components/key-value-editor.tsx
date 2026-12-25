@@ -1,3 +1,4 @@
+import { useRef } from "react"
 import { Plus, Trash2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -20,18 +21,35 @@ export function KeyValueEditor({
   keyPlaceholder?: string
   valuePlaceholder?: string
 }) {
+  const nextIdRef = useRef(1)
+  const keysRef = useRef<number[]>([])
+
+  while (keysRef.current.length < rows.length) {
+    keysRef.current.push(nextIdRef.current++)
+  }
+  if (keysRef.current.length > rows.length) {
+    keysRef.current = keysRef.current.slice(0, rows.length)
+  }
+
   const updateRow = (idx: number, patch: Partial<KeyValueRow>) => {
     const next = rows.map((row, i) => (i === idx ? { ...row, ...patch } : row))
     const last = next[next.length - 1]
     if (last && (last.key.trim() !== "" || last.value.trim() !== "")) {
       next.push(emptyKvRow())
+      keysRef.current.push(nextIdRef.current++)
     }
     onChange(next)
   }
 
   const removeRow = (idx: number) => {
     const next = rows.filter((_, i) => i !== idx)
-    onChange(next.length > 0 ? next : [emptyKvRow()])
+    keysRef.current.splice(idx, 1)
+    if (next.length === 0) {
+      keysRef.current = [nextIdRef.current++]
+      onChange([emptyKvRow()])
+      return
+    }
+    onChange(next)
   }
 
   return (
@@ -45,7 +63,7 @@ export function KeyValueEditor({
       <div className="divide-y divide-border/60">
         {rows.map((row, idx) => (
           <div
-            key={idx}
+            key={keysRef.current[idx]}
             className="group grid grid-cols-[28px_1fr_1fr_32px] items-center px-3 py-1 hover:bg-accent/30"
           >
             <div className="flex items-center justify-center">

@@ -36,10 +36,7 @@ export class PacemanStore {
     static fn open(path: string = "paceman.db") -> Result<PacemanStore, string> {
         let isMemory = path == ":memory:"
 
-        let db = match Database.open(path) {
-            ok(d) => d
-            error(_) => Database.openInMemory()?
-        }
+        let db = Database.open(path)?
 
         let _ = db.setBusyTimeout(3000)
 
