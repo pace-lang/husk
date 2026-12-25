@@ -1,5 +1,6 @@
 /// Package metadata and architecture helpers for `pace husk bundle`.
 
+import husk.platform.linux.desktop { slugifyAppId }
 import std.process as process
 import std.toml as toml
 
@@ -97,10 +98,11 @@ export fn iconExtension(iconPath: string) -> string {
 
 export fn desktopEntryContent(appName: string, title: string, execName: string, categories: List<string>) -> string {
     let safeTitle = title.replace("\r", " ").replace("\n", " ")
+    let wmClass = slugifyAppId(title)
     let cats = if categories.len > 0 {
         "${categories.join(";")};"
     } else {
         "Utility;"
     }
-    return "[Desktop Entry]\nType=Application\nName=${safeTitle}\nExec=${execName}\nIcon=${appName}\nCategories=${cats}\nStartupWMClass=${appName}\nTerminal=false\n"
+    return "[Desktop Entry]\nType=Application\nName=${safeTitle}\nExec=${execName}\nIcon=${appName}\nCategories=${cats}\nStartupWMClass=${wmClass}\nTerminal=false\n"
 }

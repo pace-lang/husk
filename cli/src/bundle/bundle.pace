@@ -22,6 +22,31 @@ export fn runBundle(manifest: HuskManifest, targetOverride: string = "", extraBu
         }
     }
 
+    var targets: List<string> = []
+
+    if !targetOverride.isEmpty {
+        let normalized = targetOverride.trim().toLower()
+
+        if normalized == "all" {
+            targets = ["tar", "deb", "appimage"]
+        } else {
+            targets = [normalized]
+        }
+    } else if manifest.bundle.targets.len > 0 {
+        targets = manifest.bundle.targets
+    } else {
+        targets = ["tar"]
+    }
+
+    for t in targets {
+        let name = t.trim().toLower()
+
+        if name != "tar" && name != "tar.gz" && name != "deb" && name != "appimage" {
+            println("[husk] Unknown bundle target: '${name}' (expected tar, deb, appimage, or all)")
+            return 1
+        }
+    }
+
     let buildCode = runBuild(manifest, extraBuildArgs)
 
     if buildCode != 0 {
@@ -44,20 +69,6 @@ export fn runBundle(manifest: HuskManifest, targetOverride: string = "", extraBu
         }
     }
 
-    var targets: List<string> = []
-
-    if !targetOverride.isEmpty {
-        if targetOverride == "all" {
-            targets = ["tar", "deb", "appimage"]
-        } else {
-            targets = [targetOverride.toLower()]
-        }
-    } else if manifest.bundle.targets.len > 0 {
-        targets = manifest.bundle.targets
-    } else {
-        targets = ["tar"]
-    }
-
     let arch = detectDebArch()
     var failures = 0
 
@@ -76,9 +87,6 @@ export fn runBundle(manifest: HuskManifest, targetOverride: string = "", extraBu
             if bundleAppImage(meta, manifest, binPath, arch) != 0 {
                 failures = failures + 1
             }
-        } else {
-            println("[husk] Unknown bundle target: '${name}' (expected tar, deb, appimage, or all)")
-            failures = failures + 1
         }
     }
 

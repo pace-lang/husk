@@ -5,7 +5,7 @@ import pace_husk.bundle.bundle { runBundle }
 import pace_husk.dev { runDev }
 import pace_husk.info { runInfo }
 import pace_husk.init { runInit }
-import pace_husk.util { joinArgs, loadManifest }
+import pace_husk.util { joinArgs, loadManifest, shellEscape }
 import std.process as process
 
 fn _printHelp() -> Unit {
@@ -79,21 +79,32 @@ fn main() {
         process.exit(runBuild(manifest, extra))
     } else if cmd == "bundle" {
         var target = ""
+        var extraBuildArgs = ""
         var i = 2
 
         while i < argv.len {
             let arg = argv[i]
 
-            if (arg == "--target" || arg == "-t") && i + 1 < argv.len {
+            if arg == "--target" || arg == "-t" {
+                if i + 1 >= argv.len {
+                    println("[husk] Missing value for ${arg} (expected tar, deb, appimage, or all)")
+                    process.exit(1)
+                }
+
                 target = argv[i + 1]
                 i = i + 2
             } else {
-                println("[husk] Unknown bundle option: ${arg}")
-                process.exit(1)
+                let escaped = shellEscape(arg)
+                extraBuildArgs = if extraBuildArgs.isEmpty {
+                    escaped
+                } else {
+                    "${extraBuildArgs} ${escaped}"
+                }
+                i = i + 1
             }
         }
 
-        process.exit(runBundle(manifest, target))
+        process.exit(runBundle(manifest, target, extraBuildArgs))
     } else {
         println("[husk] Unknown command: ${cmd}")
         _printHelp()
