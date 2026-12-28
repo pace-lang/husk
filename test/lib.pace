@@ -73,9 +73,7 @@ fn main() {
                 p._asyncHandlers.get("async_echo") != null,
                 "bindAsync should register async handler"
             )
-            let _ = p
-                .unbind("ping")
-                .unbind("async_echo")
+            let _ = p.unbind("ping").unbind("async_echo")
             assert(p._handlers.get("ping") == null, "unbind should remove sync handler")
             assert(p._asyncHandlers.get("async_echo") == null, "unbind should remove async handler")
             let _ = p

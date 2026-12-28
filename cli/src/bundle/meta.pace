@@ -64,19 +64,15 @@ export fn detectDebArch() -> string {
     match process.run("uname -m") {
         ok(out) => {
             let m = out.stdout.trim()
-
             if m == "x86_64" {
                 return "amd64"
             }
-
             if m == "aarch64" || m == "arm64" {
                 return "arm64"
             }
-
             if !m.isEmpty {
                 return m
             }
-
             return "amd64"
         }
         error(_) => {
@@ -99,14 +95,21 @@ export fn iconExtension(iconPath: string) -> string {
     return "svg"
 }
 
-export fn desktopEntryContent(appName: string, title: string, execName: string, categories: List<string>) -> string {
+export fn desktopEntryContent(
+    appName: string,
+    title: string,
+    execName: string,
+    categories: List<string>
+) -> string {
     let safeTitle = title.replace("\r", " ").replace("\n", " ")
     let wmClass = slugifyAppId(title)
+
     let cats = if categories.len > 0 {
         "${categories.join(";")};"
     } else {
         "Utility;"
     }
+
     return "[Desktop Entry]\nType=Application\nName=${safeTitle}\nExec=${execName}\nIcon=${appName}\nCategories=${cats}\nStartupWMClass=${wmClass}\nTerminal=false\n"
 }
 
@@ -122,7 +125,11 @@ export fn stageBundleFiles(
     execName: string,
     label: string
 ) -> int {
-    let copyBin = process.exec("cp ${shellEscape(binPath)} ${shellEscape(binDestPath)} && chmod 755 ${shellEscape(binDestPath)}") catch => 1
+    let copyBin = process.exec(
+        "cp ${shellEscape(binPath)} ${shellEscape(binDestPath)} && chmod 755 ${shellEscape(
+            binDestPath
+        )}"
+    ) catch => 1
 
     if copyBin != 0 {
         println("[husk] Error: failed to copy binary into ${label}")
@@ -132,7 +139,9 @@ export fn stageBundleFiles(
     let distDir = manifest.build.frontendDist
 
     if !distDir.isEmpty && Directory.exists(distDir) {
-        let copyDist = process.exec("cp -r ${shellEscape(distDir)} ${shellEscape("${shareDir}/dist")}") catch => 1
+        let copyDist = process.exec(
+            "cp -r ${shellEscape(distDir)} ${shellEscape("${shareDir}/dist")}"
+        ) catch => 1
 
         if copyDist != 0 {
             println("[husk] Error: failed to copy frontendDist '${distDir}' into ${label}")
@@ -148,10 +157,19 @@ export fn stageBundleFiles(
 
     if !iconPath.isEmpty && File.exists(iconPath) {
         let ext = iconExtension(iconPath)
-        let _ = process.exec("cp ${shellEscape(iconPath)} ${shellEscape("${iconDir}/${meta.name}.${ext}")}")
+
+        let _ = process.exec(
+            "cp ${shellEscape(iconPath)} ${shellEscape("${iconDir}/${meta.name}.${ext}")}"
+        )
     }
 
-    let desktop = desktopEntryContent(meta.name, manifest.window.title, execName, manifest.bundle.categories)
+    let desktop = desktopEntryContent(
+        meta.name,
+        manifest.window.title,
+        execName,
+        manifest.bundle.categories
+    )
+
     let _ = File.writeText(desktopPath, desktop)
     return 0
 }

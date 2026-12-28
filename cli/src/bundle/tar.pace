@@ -36,7 +36,11 @@ export fn bundleTar(meta: PackageMeta, manifest: HuskManifest, binPath: string, 
         return 1
     }
 
-    let tarCode = process.exec("tar -czf ${shellEscape(outFile)} -C ${shellEscape("build/bundle/tar")} ${shellEscape(pkgName)}") catch => 1
+    let tarCode = process.exec(
+        "tar -czf ${shellEscape(outFile)} -C ${shellEscape("build/bundle/tar")} ${shellEscape(
+            pkgName
+        )}"
+    ) catch => 1
 
     if tarCode != 0 {
         println("[husk] Error: tar failed with exit code ${tarCode}")

@@ -237,15 +237,19 @@ export fn readAssetFromDir(
         if File.exists(indexPath) {
             fullPath = indexPath
             resolvedMime = "text/html"
-        } else if spaFallback {
+        } else {
+            if spaFallback {
+                fullPath = "${base}${entryRel}"
+                resolvedMime = mimeTypeForPath(entryRel)
+            } else {
+                return error("Asset path is a directory: ${rel}")
+            }
+        }
+    } else {
+        if spaFallback && relMime == "application/octet-stream" && !File.exists(fullPath) {
             fullPath = "${base}${entryRel}"
             resolvedMime = mimeTypeForPath(entryRel)
-        } else {
-            return error("Asset path is a directory: ${rel}")
         }
-    } else if spaFallback && relMime == "application/octet-stream" && !File.exists(fullPath) {
-        fullPath = "${base}${entryRel}"
-        resolvedMime = mimeTypeForPath(entryRel)
     }
 
     let bytes = File.readBytes(fullPath)?

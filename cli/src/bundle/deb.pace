@@ -16,6 +16,7 @@ export fn bundleDeb(meta: PackageMeta, manifest: HuskManifest, binPath: string, 
     let rootDir = "build/bundle/deb/${debName}"
     let outFile = "build/bundle/${debName}.deb"
     let ext = iconExtension(manifest.bundle.icon)
+
     let iconDir = if ext == "svg" {
         "${rootDir}/usr/share/icons/hicolor/scalable/apps"
     } else {
@@ -24,7 +25,10 @@ export fn bundleDeb(meta: PackageMeta, manifest: HuskManifest, binPath: string, 
 
     let _ = process.exec("rm -rf ${shellEscape(rootDir)}")
 
-    let mkCmd = "mkdir -p ${shellEscape("${rootDir}/DEBIAN")} ${shellEscape("${rootDir}/usr/bin")} ${shellEscape("${rootDir}/usr/share/${meta.name}")} ${shellEscape("${rootDir}/usr/share/applications")} ${shellEscape(iconDir)}"
+    let mkCmd = "mkdir -p ${shellEscape("${rootDir}/DEBIAN")} ${shellEscape("${rootDir}/usr/bin")} ${shellEscape(
+        "${rootDir}/usr/share/${meta.name}"
+    )} ${shellEscape("${rootDir}/usr/share/applications")} ${shellEscape(iconDir)}"
+
     let mkCode = process.exec(mkCmd) catch => 1
 
     if mkCode != 0 {
@@ -62,7 +66,9 @@ export fn bundleDeb(meta: PackageMeta, manifest: HuskManifest, binPath: string, 
     let control = "Package: ${debPkg}\nVersion: ${meta.version}\nSection: utils\nPriority: optional\nArchitecture: ${arch}\nDepends: libwebkit2gtk-4.1-0, libgtk-3-0\nMaintainer: ${maintainer}\nDescription: ${desc}\n"
     let _ = File.writeText("${rootDir}/DEBIAN/control", control)
 
-    let code = process.exec("dpkg-deb --root-owner-group --build ${shellEscape(rootDir)} ${shellEscape(outFile)}") catch => 1
+    let code = process.exec(
+        "dpkg-deb --root-owner-group --build ${shellEscape(rootDir)} ${shellEscape(outFile)}"
+    ) catch => 1
 
     if code != 0 {
         println("[husk] Error: dpkg-deb failed with exit code ${code}")

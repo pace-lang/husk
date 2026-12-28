@@ -14,12 +14,18 @@ fn _syncBindingShims(p: Husk) -> Unit {
 
     for name in p._handlers.keys() {
         let nameLit = json.encode(name)
-        parts.push("window[${nameLit}] = function(arg) { return window.husk.invoke(${nameLit}, arg); };")
+
+        parts.push(
+            "window[${nameLit}] = function(arg) { return window.husk.invoke(${nameLit}, arg); };"
+        )
     }
 
     for name in p._asyncHandlers.keys() {
         let nameLit = json.encode(name)
-        parts.push("window[${nameLit}] = function(arg) { return window.husk.invoke(${nameLit}, arg); };")
+
+        parts.push(
+            "window[${nameLit}] = function(arg) { return window.husk.invoke(${nameLit}, arg); };"
+        )
     }
 
     p._backend.setBindingScript(parts.join("\n"))

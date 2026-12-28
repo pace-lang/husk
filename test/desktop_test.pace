@@ -10,11 +10,14 @@ fn main() {
 
     // resolveAbsIconPath
     assert(resolveAbsIconPath("") == "", "empty icon path should stay empty")
+
     assert(
         resolveAbsIconPath("/usr/share/icons/husk.svg") == "/usr/share/icons/husk.svg",
         "absolute icon path should be returned unchanged"
     )
+
     let relResolved = resolveAbsIconPath("assets/husk.svg")
+
     assert(
         relResolved.endsWith("assets/husk.svg"),
         "relative icon path should preserve relative suffix"

@@ -8,7 +8,11 @@ import pace_husk.bundle.meta { detectDebArch, loadPackageMeta }
 import pace_husk.bundle.tar { bundleTar }
 import std.io { Directory, File }
 
-export fn runBundle(manifest: HuskManifest, targetOverride: string = "", extraBuildArgs: string = "") -> int {
+export fn runBundle(
+    manifest: HuskManifest,
+    targetOverride: string = "",
+    extraBuildArgs: string = ""
+) -> int {
     if !manifest.bundle.active {
         println("[husk] Bundling is disabled in [tool.husk.bundle] (active = false)")
         return 0
@@ -32,10 +36,12 @@ export fn runBundle(manifest: HuskManifest, targetOverride: string = "", extraBu
         } else {
             targets = [normalized]
         }
-    } else if manifest.bundle.targets.len > 0 {
-        targets = manifest.bundle.targets
     } else {
-        targets = ["tar"]
+        if manifest.bundle.targets.len > 0 {
+            targets = manifest.bundle.targets
+        } else {
+            targets = ["tar"]
+        }
     }
 
     for t in targets {
@@ -79,13 +85,17 @@ export fn runBundle(manifest: HuskManifest, targetOverride: string = "", extraBu
             if bundleTar(meta, manifest, binPath, arch) != 0 {
                 failures = failures + 1
             }
-        } else if name == "deb" {
-            if bundleDeb(meta, manifest, binPath, arch) != 0 {
-                failures = failures + 1
-            }
-        } else if name == "appimage" {
-            if bundleAppImage(meta, manifest, binPath, arch) != 0 {
-                failures = failures + 1
+        } else {
+            if name == "deb" {
+                if bundleDeb(meta, manifest, binPath, arch) != 0 {
+                    failures = failures + 1
+                }
+            } else {
+                if name == "appimage" {
+                    if bundleAppImage(meta, manifest, binPath, arch) != 0 {
+                        failures = failures + 1
+                    }
+                }
             }
         }
     }

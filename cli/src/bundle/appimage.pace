@@ -6,10 +6,60 @@ import pace_husk.util { shellEscape }
 import std.io { Directory, File }
 import std.process as process
 
+fn _xmlEscape(s: string) -> string {
+    return s
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+        .replace("'", "&apos;")
+}
+
+fn _appStreamXml(meta: PackageMeta, manifest: HuskManifest) -> string {
+    let appId = if manifest.bundle.identifier.trim().isEmpty {
+        "io.pace.${meta.name.replace("_", "-")}"
+    } else {
+        manifest.bundle.identifier.trim()
+    }
+
+    let summary = if manifest.bundle.shortDescription.trim().isEmpty {
+        manifest.window.title
+    } else {
+        manifest.bundle.shortDescription.trim()
+    }
+
+    let safeId = _xmlEscape(appId)
+    let safeName = _xmlEscape(manifest.window.title)
+    let safeSummary = _xmlEscape(summary)
+    let safeDesktop = _xmlEscape("${meta.name}.desktop")
+    let safeVersion = _xmlEscape(meta.version)
+
+    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<component type=\"desktop-application\">\n  <id>${safeId}</id>\n  <name>${safeName}</name>\n  <summary>${safeSummary}</summary>\n  <metadata_license>FSFAP</metadata_license>\n  <project_license>MIT</project_license>\n  <launchable type=\"desktop-id\">${safeDesktop}</launchable>\n  <releases>\n    <release version=\"${safeVersion}\"/>\n  </releases>\n</component>\n"
+}
+
 export fn bundleAppImage(meta: PackageMeta, manifest: HuskManifest, binPath: string, arch: string) -> int {
     if process.which("appimagetool") == null {
         println("[husk] Warning: 'appimagetool' not found; skipping AppImage bundle")
         println("       Install from https://github.com/AppImage/appimagetool/releases")
+        return 1
+    }
+
+    let iconPath = manifest.bundle.icon.trim()
+
+    if iconPath.isEmpty {
+        println("[husk] Error: AppImage bundling requires a PNG icon (256x256 recommended)")
+        println("       Set [tool.husk] icon = \"assets/icon.png\" (or [tool.husk.bundle] icon) in pace.toml")
+        return 1
+    }
+
+    if !File.exists(iconPath) {
+        println("[husk] Error: configured icon '${iconPath}' does not exist")
+        return 1
+    }
+
+    if !iconPath.toLower().endsWith(".png") {
+        println("[husk] Error: AppImage bundling requires a .png icon (256x256 recommended), got '${iconPath}'")
+        println("       appimagetool does not generate .DirIcon from SVG; export a PNG and set icon in pace.toml")
         return 1
     }
 
@@ -39,6 +89,20 @@ export fn bundleAppImage(meta: PackageMeta, manifest: HuskManifest, binPath: str
         "AppDir"
     ) != 0 {
         return 1
+    }
+
+    let metaInfoDir = "${appDir}/usr/share/metainfo"
+
+    match Directory.makeAll(metaInfoDir) {
+        ok(_) => {
+            let _ = File.writeText(
+                "${metaInfoDir}/${meta.name}.appdata.xml",
+                _appStreamXml(meta, manifest)
+            )
+        }
+        error(e) => {
+            println("[husk] Warning: failed to create ${metaInfoDir}: ${e}")
+        }
     }
 
     let d = "\$"
