@@ -4,6 +4,13 @@ import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
   type ProxyListenerItem,
   type ProxyProtocol,
 } from "@/lib/husk"
@@ -99,16 +106,22 @@ export function RulesPanel({
             placeholder="Listener name"
             className="h-8 text-xs sm:col-span-2"
           />
-          <select
+          <Select
             value={protocol}
-            onChange={(e) => setProtocol(e.target.value as ProxyProtocol)}
-            className="h-8 rounded-md border bg-background px-2 text-xs text-foreground"
+            onValueChange={(v) => {
+              if (v) setProtocol(v as ProxyProtocol)
+            }}
           >
-            <option value="http">HTTP / WS</option>
-            <option value="ws">WebSocket</option>
-            <option value="tcp">TCP (Hex)</option>
-            <option value="udp">UDP (Hex)</option>
-          </select>
+            <SelectTrigger className="h-8 w-full bg-background text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="http">HTTP / WS</SelectItem>
+              <SelectItem value="ws">WebSocket</SelectItem>
+              <SelectItem value="tcp">TCP (Hex)</SelectItem>
+              <SelectItem value="udp">UDP (Hex)</SelectItem>
+            </SelectContent>
+          </Select>
           <Input
             value={listenPort}
             onChange={(e) => setListenPort(e.target.value)}
@@ -277,17 +290,23 @@ function ListenerRuleCard({
           <span className="block text-[10px] text-muted-foreground">
             Force Status
           </span>
-          <select
+          <Select
             value={forceStatus}
-            onChange={(e) => setForceStatus(e.target.value)}
-            className="h-7 rounded-md border bg-background px-2 font-mono text-xs text-foreground"
+            onValueChange={(v) => {
+              if (v) setForceStatus(v)
+            }}
           >
-            <option value="0">Off</option>
-            <option value="429">429 Too Many Req</option>
-            <option value="500">500 Server Error</option>
-            <option value="502">502 Bad Gateway</option>
-            <option value="503">503 Unavailable</option>
-          </select>
+            <SelectTrigger className="h-7 w-40 bg-background font-mono text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="0">Off</SelectItem>
+              <SelectItem value="429">429 Too Many Req</SelectItem>
+              <SelectItem value="500">500 Server Error</SelectItem>
+              <SelectItem value="502">502 Bad Gateway</SelectItem>
+              <SelectItem value="503">503 Unavailable</SelectItem>
+            </SelectContent>
+          </Select>
         </label>
         <Button
           size="sm"
