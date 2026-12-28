@@ -1,0 +1,530 @@
+import {
+  ArrowUpRight,
+  Loader2,
+  Play,
+  RefreshCw,
+  RotateCw,
+  Search,
+  Square,
+  Trash2,
+} from "lucide-react"
+import { useCallback, useEffect, useState } from "react"
+
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import {
+  invokeHusk,
+  type HttpSendResponse,
+  type ProxyEventDetail,
+  type ProxyEventSummary,
+  type ProxyListenerItem,
+} from "@/lib/husk"
+
+const METHOD_BADGE: Record<string, string> = {
+  GET: "text-emerald-400",
+  POST: "text-amber-400",
+  PUT: "text-sky-400",
+  PATCH: "text-violet-400",
+  DELETE: "text-rose-400",
+  TCP: "text-cyan-400",
+  ERR: "text-rose-500",
+}
+
+function statusClass(status: number): string {
+  if (status >= 200 && status < 300) return "text-emerald-400"
+  if (status >= 300 && status < 400) return "text-sky-400"
+  if (status >= 400 && status < 500) return "text-amber-400"
+  if (status >= 500) return "text-rose-400"
+  return "text-muted-foreground"
+}
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`
+}
+
+function formatTime(tsMs: number): string {
+  if (!tsMs) return ""
+  try {
+    return new Date(tsMs).toLocaleTimeString([], {
+      hour12: false,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    })
+  } catch {
+    return ""
+  }
+}
+
+function flattenHeaders(
+  headers: Record<string, string | string[]>,
+): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(headers || {})) {
+    out[k] = Array.isArray(v) ? v.join(", ") : String(v)
+  }
+  return out
+}
+
+export function TrafficPanel({
+  ipcConnected,
+  listeners,
+  runningIds,
+  events,
+  onToggleListener,
+  onRefreshEvents,
+  onClearEvents,
+  onOpenInClient,
+  onGoToRules,
+}: {
+  ipcConnected: boolean
+  listeners: ProxyListenerItem[]
+  runningIds: Set<number>
+  events: ProxyEventSummary[]
+  onToggleListener: (listener: ProxyListenerItem) => void
+  onRefreshEvents: (filterText: string, protocol: string) => void
+  onClearEvents: () => void
+  onOpenInClient: (detail: ProxyEventDetail) => void
+  onGoToRules: () => void
+}) {
+  const [filterText, setFilterText] = useState("")
+  const [protocol, setProtocol] = useState<"all" | "http" | "tcp">("all")
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [detail, setDetail] = useState<ProxyEventDetail | null>(null)
+  const [loadingDetail, setLoadingDetail] = useState(false)
+  const [detailTab, setDetailTab] = useState<
+    "request" | "response" | "hex" | "diff"
+  >("response")
+  const [replayBody, setReplayBody] = useState("")
+  const [replayRes, setReplayRes] = useState<HttpSendResponse | null>(null)
+  const [isReplaying, setIsReplaying] = useState(false)
+  const [errorMsg, setErrorMsg] = useState("")
+
+  const loadDetail = useCallback(
+    async (id: number) => {
+      if (!ipcConnected || id <= 0) return
+      setSelectedId(id)
+      setLoadingDetail(true)
+      setReplayRes(null)
+      setErrorMsg("")
+      try {
+        const res = await invokeHusk<ProxyEventDetail>("proxy_getEvent", { id })
+        setDetail(res)
+        setReplayBody(res.requestBody ?? "")
+        setDetailTab(res.protocol === "tcp" ? "hex" : "response")
+      } catch (e) {
+        setErrorMsg(e instanceof Error ? e.message : String(e))
+      } finally {
+        setLoadingDetail(false)
+      }
+    },
+    [ipcConnected],
+  )
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      onRefreshEvents(filterText, protocol)
+    }, 150)
+    return () => clearTimeout(timer)
+  }, [filterText, protocol, onRefreshEvents])
+
+  const handleReplay = useCallback(async () => {
+    if (!detail || detail.protocol !== "http") return
+    setIsReplaying(true)
+    setErrorMsg("")
+    try {
+      const targetUrl = detail.target.startsWith("http")
+        ? `${detail.target}${detail.path}`
+        : `http://${detail.target}${detail.path}`
+      const res = await invokeHusk<HttpSendResponse>("proxy_replay", {
+        method: detail.method,
+        url: targetUrl,
+        headers: flattenHeaders(detail.requestHeaders),
+        body: replayBody,
+      })
+      setReplayRes(res)
+      setDetailTab("diff")
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : String(e))
+    } finally {
+      setIsReplaying(false)
+    }
+  }, [detail, replayBody])
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* Listeners quick bar */}
+      <div className="flex flex-wrap items-center gap-2 border-b bg-card/60 px-3 py-2">
+        <span className="text-[11px] font-medium text-muted-foreground">
+          Listeners
+        </span>
+        {listeners.length === 0 ? (
+          <button
+            type="button"
+            onClick={onGoToRules}
+            className="text-[11px] font-medium text-sky-400 hover:underline"
+          >
+            + Add your first proxy listener in Rules
+          </button>
+        ) : (
+          listeners.map((l) => {
+            const active = runningIds.has(l.id)
+            return (
+              <button
+                key={l.id}
+                type="button"
+                onClick={() => onToggleListener(l)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                  active
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                    : "border-border bg-background text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {active ? (
+                  <Square className="size-2.5 fill-current" />
+                ) : (
+                  <Play className="size-2.5 fill-current" />
+                )}
+                <span>{l.name}</span>
+                <span className="font-mono text-[10px] opacity-80">
+                  :{l.listenPort}→:{l.targetPort}
+                </span>
+                {(l.delayMs > 0 || l.dropRatePct > 0 || l.forceStatus > 0) && (
+                  <span className="rounded bg-amber-500/20 px-1 text-[9px] text-amber-300">
+                    CHAOS
+                  </span>
+                )}
+              </button>
+            )
+          })
+        )}
+      </div>
+
+      {/* Filter bar */}
+      <div className="flex items-center gap-2 border-b px-3 py-2">
+        <div className="relative max-w-sm flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+            placeholder="Filter path, method, body, target..."
+            className="h-7 pl-8 text-xs"
+          />
+        </div>
+        <div className="flex items-center gap-0.5 rounded-md border bg-background p-0.5">
+          {(["all", "http", "tcp"] as const).map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => setProtocol(p)}
+              className={`rounded px-2 py-0.5 text-[11px] font-medium uppercase ${
+                protocol === p
+                  ? "bg-accent text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {p}
+            </button>
+          ))}
+        </div>
+        <div className="ml-auto flex items-center gap-1.5">
+          <span className="text-[11px] text-muted-foreground">
+            {events.length} events
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 gap-1 px-2 text-xs"
+            onClick={() => onRefreshEvents(filterText, protocol)}
+          >
+            <RefreshCw className="size-3" />
+            Refresh
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 gap-1 px-2 text-xs text-rose-400 hover:text-rose-300"
+            onClick={() => {
+              onClearEvents()
+              setSelectedId(null)
+              setDetail(null)
+              setReplayRes(null)
+            }}
+          >
+            <Trash2 className="size-3" />
+            Clear
+          </Button>
+        </div>
+      </div>
+
+      {/* Main split: Event waterfall + Detail inspector */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-2">
+        {/* Waterfall table */}
+        <div className="min-h-0 overflow-auto border-b lg:border-r lg:border-b-0">
+          {events.length === 0 ? (
+            <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center text-muted-foreground">
+              <p className="text-sm font-medium text-foreground">
+                No captured traffic yet
+              </p>
+              <p className="max-w-xs text-xs">
+                Start a proxy listener in Rules and send requests to{" "}
+                <code className="rounded bg-accent px-1 py-0.5 font-mono text-[11px]">
+                  http://127.0.0.1:&lt;port&gt;
+                </code>{" "}
+                to inspect live traffic here.
+              </p>
+            </div>
+          ) : (
+            <table className="w-full border-collapse text-left text-xs">
+              <thead className="sticky top-0 z-10 border-b bg-card text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
+                <tr>
+                  <th className="px-3 py-1.5">Time</th>
+                  <th className="px-2 py-1.5">Method</th>
+                  <th className="px-2 py-1.5">Path / Target</th>
+                  <th className="px-2 py-1.5 text-right">Status</th>
+                  <th className="px-2 py-1.5 text-right">Time</th>
+                  <th className="px-3 py-1.5 text-right">Size</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/50 font-mono text-[11px]">
+                {events.map((ev) => {
+                  const isSelected = selectedId === ev.id
+                  return (
+                    <tr
+                      key={`${ev.id}-${ev.createdAt}`}
+                      onClick={() => loadDetail(ev.id)}
+                      className={`cursor-pointer transition-colors ${
+                        isSelected
+                          ? "bg-accent/80"
+                          : "hover:bg-accent/40"
+                      }`}
+                    >
+                      <td className="px-3 py-1.5 text-muted-foreground">
+                        {formatTime(ev.createdAt)}
+                      </td>
+                      <td
+                        className={`px-2 py-1.5 font-semibold ${METHOD_BADGE[ev.method] ?? "text-foreground"}`}
+                      >
+                        {ev.method}
+                      </td>
+                      <td className="max-w-[220px] truncate px-2 py-1.5 text-foreground">
+                        {ev.path}
+                      </td>
+                      <td
+                        className={`px-2 py-1.5 text-right font-semibold ${statusClass(ev.status)}`}
+                      >
+                        {ev.status > 0 ? ev.status : "DROP"}
+                      </td>
+                      <td className="px-2 py-1.5 text-right text-muted-foreground">
+                        {ev.durationMs}ms
+                      </td>
+                      <td className="px-3 py-1.5 text-right text-muted-foreground">
+                        {formatBytes(ev.sizeBytes)}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {/* Detail inspector */}
+        <div className="flex min-h-0 flex-col">
+          {loadingDetail ? (
+            <div className="flex flex-1 items-center justify-center gap-2 text-xs text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
+              Loading captured event...
+            </div>
+          ) : !detail ? (
+            <div className="flex flex-1 items-center justify-center p-8 text-xs text-muted-foreground">
+              Select a captured event to inspect headers, body, hex dump, or
+              replay it.
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-card/50 px-3 py-2">
+                <div className="flex min-w-0 items-center gap-2 font-mono text-xs">
+                  <span
+                    className={`font-semibold ${METHOD_BADGE[detail.method] ?? "text-foreground"}`}
+                  >
+                    {detail.method}
+                  </span>
+                  <span className="truncate text-foreground">{detail.path}</span>
+                  <span className={`font-semibold ${statusClass(detail.status)}`}>
+                    {detail.status > 0 ? detail.status : "DROP"}
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {detail.durationMs}ms
+                  </span>
+                </div>
+                {detail.protocol === "http" && (
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 gap-1 px-2 text-xs"
+                      onClick={() => onOpenInClient(detail)}
+                    >
+                      <ArrowUpRight className="size-3" />
+                      Open in Client
+                    </Button>
+                    <Button
+                      size="sm"
+                      className="h-7 gap-1 px-2.5 text-xs"
+                      onClick={handleReplay}
+                      disabled={isReplaying}
+                    >
+                      {isReplaying ? (
+                        <Loader2 className="size-3 animate-spin" />
+                      ) : (
+                        <RotateCw className="size-3" />
+                      )}
+                      Replay
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              {errorMsg && (
+                <div className="border-b bg-rose-500/10 px-3 py-1.5 text-xs text-rose-300">
+                  {errorMsg}
+                </div>
+              )}
+
+              <div className="flex items-center gap-1 border-b px-3 py-1.5">
+                {(
+                  [
+                    { id: "response", label: "Response" },
+                    { id: "request", label: "Request & Replay" },
+                    { id: "hex", label: "Hex Preview" },
+                    { id: "diff", label: "Replay Diff" },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setDetailTab(t.id)}
+                    className={`rounded px-2 py-1 text-[11px] font-medium ${
+                      detailTab === t.id
+                        ? "bg-accent text-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-auto p-3 font-mono text-[11px]">
+                {detailTab === "response" && (
+                  <div className="space-y-3">
+                    {detail.error && (
+                      <div className="rounded border border-rose-500/30 bg-rose-500/10 p-2 text-rose-300">
+                        {detail.error}
+                      </div>
+                    )}
+                    <div>
+                      <p className="mb-1 font-sans text-[11px] font-semibold text-muted-foreground">
+                        Response Headers
+                      </p>
+                      <pre className="overflow-x-auto rounded border bg-background p-2 text-[11px]">
+                        {JSON.stringify(detail.responseHeaders, null, 2)}
+                      </pre>
+                    </div>
+                    <div>
+                      <p className="mb-1 font-sans text-[11px] font-semibold text-muted-foreground">
+                        Response Body
+                      </p>
+                      <pre className="max-h-[420px] overflow-auto rounded border bg-background p-2 whitespace-pre-wrap break-all">
+                        {detail.responseBody || "(empty)"}
+                      </pre>
+                    </div>
+                  </div>
+                )}
+
+                {detailTab === "request" && (
+                  <div className="space-y-3">
+                    <div>
+                      <p className="mb-1 font-sans text-[11px] font-semibold text-muted-foreground">
+                        Request Headers
+                      </p>
+                      <pre className="overflow-x-auto rounded border bg-background p-2 text-[11px]">
+                        {JSON.stringify(detail.requestHeaders, null, 2)}
+                      </pre>
+                    </div>
+                    <div>
+                      <p className="mb-1 font-sans text-[11px] font-semibold text-muted-foreground">
+                        Request Body (editable for Replay)
+                      </p>
+                      <Textarea
+                        value={replayBody}
+                        onChange={(e) => setReplayBody(e.target.value)}
+                        className="min-h-[160px] font-mono text-[11px]"
+                        placeholder="(empty body)"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {detailTab === "hex" && (
+                  <div>
+                    <p className="mb-1 font-sans text-[11px] font-semibold text-muted-foreground">
+                      Hex Dump (first 256 bytes)
+                    </p>
+                    <pre className="rounded border bg-background p-3 leading-6 whitespace-pre-wrap break-all text-cyan-300">
+                      {detail.hexPreview || "(no bytes captured)"}
+                    </pre>
+                  </div>
+                )}
+
+                {detailTab === "diff" && (
+                  <div>
+                    {!replayRes ? (
+                      <p className="font-sans text-xs text-muted-foreground">
+                        Click <strong>Replay</strong> to re-send this request
+                        and compare the new response side-by-side.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between font-sans text-[11px] font-semibold">
+                            <span className="text-muted-foreground">
+                              Original
+                            </span>
+                            <span className={statusClass(detail.status)}>
+                              {detail.status} · {detail.durationMs}ms
+                            </span>
+                          </div>
+                          <pre className="max-h-[380px] overflow-auto rounded border bg-background p-2 whitespace-pre-wrap break-all">
+                            {detail.responseBody || "(empty)"}
+                          </pre>
+                        </div>
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between font-sans text-[11px] font-semibold">
+                            <span className="text-sky-400">Replay</span>
+                            <span className={statusClass(replayRes.status)}>
+                              {replayRes.status} · {replayRes.durationMs}ms
+                            </span>
+                          </div>
+                          <pre className="max-h-[380px] overflow-auto rounded border border-sky-500/30 bg-background p-2 whitespace-pre-wrap break-all">
+                            {replayRes.error
+                              ? `ERROR: ${replayRes.error}`
+                              : replayRes.body || "(empty)"}
+                          </pre>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

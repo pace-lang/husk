@@ -1,0 +1,866 @@
+/// Multi-protocol local proxy engine (HTTP reverse proxy + raw TCP tap) with chaos injection.
+
+import paceman.store { PacemanStore }
+import std.http as http
+import std.json as json
+import std.json { JsonValue }
+import std.net { TcpListener, TcpStream }
+import std.time as time
+
+let _HEX_CHARS = "0123456789ABCDEF"
+
+fn _byteToHex(b: int) -> string {
+    let hi = (b >> 4) & 15
+    let lo = b & 15
+    return "${_HEX_CHARS.slice(hi, hi + 1)}${_HEX_CHARS.slice(lo, lo + 1)}"
+}
+
+/// Formats up to `maxBytes` of `raw` as a spaced hex dump (`48 65 6C 6C 6F ...`).
+export fn formatHexPreview(raw: string, maxBytes: int = 256) -> string {
+    let total = raw.byteLen
+    let limit = if total < maxBytes {
+        total
+    } else {
+        maxBytes
+    }
+
+    var parts: List<string> = []
+    var i = 0
+
+    while i < limit {
+        parts.push(_byteToHex(raw.byteAt(i)))
+        i = i + 1
+    }
+
+    if total > maxBytes {
+        return "${parts.join(" ")} ... (+${total - maxBytes} bytes)"
+    }
+
+    return parts.join(" ")
+}
+
+fn _statusTextFor(code: int) -> string {
+    return match code {
+        200 => "OK"
+        201 => "Created"
+        204 => "No Content"
+        301 => "Moved Permanently"
+        302 => "Found"
+        304 => "Not Modified"
+        400 => "Bad Request"
+        401 => "Unauthorized"
+        403 => "Forbidden"
+        404 => "Not Found"
+        408 => "Request Timeout"
+        429 => "Too Many Requests"
+        500 => "Internal Server Error"
+        502 => "Bad Gateway"
+        503 => "Service Unavailable"
+        504 => "Gateway Timeout"
+        _ => "Status"
+    }
+}
+
+class _ParsedHttpReq {
+    var method: string
+    var path: string
+    var headers: Map<string, string>
+    var body: string
+
+    fn init(method: string, path: string, headers: Map<string, string>, body: string) {
+        self.method = method
+        self.path = path
+        self.headers = headers
+        self.body = body
+    }
+}
+
+fn _parseContentLength(headers: Map<string, string>) -> int {
+    for k in headers.keys() {
+        if k.toLower() == "content-length" {
+            let raw = headers.get(k) ?? "0"
+            return raw.trim().toInt() catch => 0
+        }
+    }
+
+    return 0
+}
+
+fn _readHttpRequest(conn: TcpStream) -> Result<_ParsedHttpReq, string> {
+    var buf = ""
+    var headerEnd = -1
+
+    while headerEnd < 0 && buf.byteLen < 65536 {
+        let chunk = conn.recv(4096, 5000)?
+
+        if chunk.isEmpty {
+            return error("Client closed connection before headers")
+        }
+
+        buf = "${buf}${chunk}"
+        headerEnd = buf.indexOf("\r\n\r\n")
+    }
+
+    if headerEnd < 0 {
+        return error("Malformed HTTP request headers")
+    }
+
+    let head = buf.slice(0, headerEnd)
+    var body = buf.slice(headerEnd + 4, buf.len)
+    let lines = head.split("\r\n")
+
+    if lines.len == 0 {
+        return error("Empty HTTP request line")
+    }
+
+    let reqParts = lines[0].trim().split(" ")
+    let method = if reqParts.len > 0 {
+        reqParts[0].toUpper()
+    } else {
+        "GET"
+    }
+
+    let path = if reqParts.len > 1 {
+        reqParts[1]
+    } else {
+        "/"
+    }
+
+    var headers: Map<string, string> = {}
+    var i = 1
+
+    while i < lines.len {
+        let line = lines[i]
+        let colon = line.indexOf(":")
+
+        if colon > 0 {
+            let key = line.slice(0, colon).trim()
+            let val = line.slice(colon + 1, line.len).trim()
+
+            if !key.isEmpty {
+                headers[key] = val
+            }
+        }
+
+        i = i + 1
+    }
+
+    let contentLen = _parseContentLength(headers)
+
+    while contentLen > 0 && body.byteLen < contentLen {
+        let more = conn.recv(8192, 5000)?
+
+        if more.isEmpty {
+            break
+        }
+
+        body = "${body}${more}"
+    }
+
+    return ok(_ParsedHttpReq(method, path, headers, body))
+}
+
+fn _forwardHeadersMap(src: Map<string, string>) -> Map<string, string> {
+    var out: Map<string, string> = {}
+
+    for k in src.keys() {
+        let lower = k.toLower()
+
+        if lower != "host" && lower != "connection" && lower != "content-length" && lower != "accept-encoding" {
+            out[k] = src.get(k) ?? ""
+        }
+    }
+
+    return out
+}
+
+fn _headersJsonFromHttpHeaders(headers: http.HttpHeaders) -> JsonValue {
+    var map: Map<string, JsonValue> = {}
+
+    for k in headers.keys() {
+        let vals = headers.getAll(k)
+
+        if vals.len == 1 {
+            map[k] = JsonValue.ofString(vals[0])
+        } else {
+            var arr: List<JsonValue> = []
+
+            for v in vals {
+                arr.push(JsonValue.ofString(v))
+            }
+
+            map[k] = JsonValue.ofArray(arr)
+        }
+    }
+
+    return JsonValue.ofObject(map)
+}
+
+fn _writeHttpResponse(
+    conn: TcpStream,
+    status: int,
+    statusText: string,
+    headers: Map<string, string>,
+    body: string
+) -> Unit {
+    let text = if statusText.isEmpty {
+        _statusTextFor(status)
+    } else {
+        statusText
+    }
+
+    var sb = StringBuilder()
+    sb.append("HTTP/1.1 ${status} ${text}\r\n")
+
+    for k in headers.keys() {
+        let lower = k.toLower()
+
+        if lower != "content-length" && lower != "transfer-encoding" && lower != "connection" {
+            sb.append("${k}: ${headers.get(k) ?? ""}\r\n")
+        }
+    }
+
+    sb.append("Content-Length: ${body.byteLen}\r\n")
+    sb.append("Connection: close\r\n\r\n")
+    sb.append(body)
+
+    let _ = conn.sendAll(sb.toString())
+}
+
+fn _writeHttpHeadersResponse(
+    conn: TcpStream,
+    status: int,
+    statusText: string,
+    headers: http.HttpHeaders,
+    body: string
+) -> Unit {
+    let text = if statusText.isEmpty {
+        _statusTextFor(status)
+    } else {
+        statusText
+    }
+
+    var sb = StringBuilder()
+    sb.append("HTTP/1.1 ${status} ${text}\r\n")
+
+    for k in headers.keys() {
+        let lower = k.toLower()
+
+        if lower != "content-length" && lower != "transfer-encoding" && lower != "connection" {
+            for v in headers.getAll(k) {
+                sb.append("${k}: ${v}\r\n")
+            }
+        }
+    }
+
+    sb.append("Content-Length: ${body.byteLen}\r\n")
+    sb.append("Connection: close\r\n\r\n")
+    sb.append(body)
+
+    let _ = conn.sendAll(sb.toString())
+}
+
+export class ProxyChaos {
+    var delayMs: int
+    var dropRatePct: int
+    var forceStatus: int
+
+    fn init(delayMs: int = 0, dropRatePct: int = 0, forceStatus: int = 0) {
+        self.delayMs = delayMs
+        self.dropRatePct = dropRatePct
+        self.forceStatus = forceStatus
+    }
+}
+
+class _ProxySharedState {
+    var running: Map<int, bool>
+    var chaos: Map<int, ProxyChaos>
+    var seq: Map<int, int>
+    var dbPath: string
+    var onEvent: ((string) -> Unit)?
+
+    fn init() {
+        self.running = {}
+        self.chaos = {}
+        self.seq = {}
+        self.dbPath = "paceman.db"
+        self.onEvent = null
+    }
+}
+
+let _state: _ProxySharedState = _ProxySharedState()
+
+fn _shouldDrop(listenerId: int, dropRatePct: int) -> bool {
+    if dropRatePct <= 0 {
+        return false
+    }
+
+    if dropRatePct >= 100 {
+        return true
+    }
+
+    let n = (_state.seq.get(listenerId) ?? 0) + 1
+    _state.seq[listenerId] = n
+    let bucket = (n * 37) % 100
+    return bucket < dropRatePct
+}
+
+fn _emitSummary(
+    id: int,
+    listenerId: int,
+    protocol: string,
+    method: string,
+    path: string,
+    target: string,
+    status: int,
+    durationMs: int,
+    sizeBytes: int,
+    errorMsg: string
+) -> Unit {
+    let cb = _state.onEvent
+
+    if cb == null {
+        return
+    }
+
+    let payload = json.encode(JsonValue.ofObject({
+        "id": JsonValue.ofInt(id),
+        "listenerId": JsonValue.ofInt(listenerId),
+        "protocol": JsonValue.ofString(protocol),
+        "method": JsonValue.ofString(method),
+        "path": JsonValue.ofString(path),
+        "target": JsonValue.ofString(target),
+        "status": JsonValue.ofInt(status),
+        "durationMs": JsonValue.ofInt(durationMs),
+        "sizeBytes": JsonValue.ofInt(sizeBytes),
+        "error": JsonValue.ofString(errorMsg),
+        "createdAt": JsonValue.ofInt(time.now())
+    }))
+
+    let handler = cb!
+    handler(payload)
+}
+
+fn _recordEvent(
+    store: PacemanStore?,
+    listenerId: int,
+    protocol: string,
+    method: string,
+    path: string,
+    target: string,
+    status: int,
+    durationMs: int,
+    sizeBytes: int,
+    reqHeadersJson: string,
+    reqBody: string,
+    resHeadersJson: string,
+    resBody: string,
+    hexPreview: string,
+    errorMsg: string
+) -> int {
+    if store == null {
+        return 0
+    }
+
+    return store!.recordProxyEvent(
+        listenerId,
+        protocol,
+        method,
+        path,
+        target,
+        status,
+        durationMs,
+        sizeBytes,
+        reqHeadersJson,
+        reqBody,
+        resHeadersJson,
+        resBody,
+        hexPreview,
+        errorMsg
+    ) catch => 0
+}
+
+fn _getChaos(listenerId: int) -> ProxyChaos {
+    let opt = _state.chaos.get(listenerId)
+
+    if opt != null {
+        return opt!
+    }
+
+    return ProxyChaos()
+}
+
+fn _handleHttpConn(
+    store: PacemanStore?,
+    client: http.HttpClient,
+    listenerId: int,
+    targetHost: string,
+    targetPort: int,
+    conn: TcpStream
+) -> Unit {
+    let startMs = time.monotonicMs()
+    let targetBase = "http://${targetHost}:${targetPort}"
+
+    let req = match _readHttpRequest(conn) {
+        ok(r) => r
+        error(_) => {
+            conn.close()
+            return
+        }
+    }
+
+    let chaos = _getChaos(listenerId)
+
+    if chaos.delayMs > 0 {
+        time.sleep(chaos.delayMs)
+    }
+
+    let reqHeadersJson = json.encode(req.headers)
+    let fullUrl = "${targetBase}${req.path}"
+    let dropped = _shouldDrop(listenerId, chaos.dropRatePct)
+
+    if dropped {
+        let dur = time.elapsed(startMs)
+        let errMsg = "Dropped by chaos rule (${chaos.dropRatePct}%)"
+
+        let eventId = _recordEvent(
+            store,
+            listenerId,
+            "http",
+            req.method,
+            req.path,
+            targetBase,
+            0,
+            dur,
+            0,
+            reqHeadersJson,
+            req.body,
+            "{}",
+            "",
+            formatHexPreview(req.body),
+            errMsg
+        )
+
+        _emitSummary(eventId, listenerId, "http", req.method, req.path, targetBase, 0, dur, 0, errMsg)
+        conn.close()
+        return
+    }
+
+    if chaos.forceStatus >= 100 && chaos.forceStatus <= 599 {
+        let code = chaos.forceStatus
+        let statusText = _statusTextFor(code)
+        let forcedBody = "{\"chaos\":true,\"status\":${code},\"message\":\"Injected by Paceman rule\"}"
+        let forcedHeaders: Map<string, string> = {
+            "Content-Type": "application/json",
+            "X-Paceman-Chaos": "forced-status"
+        }
+
+        _writeHttpResponse(conn, code, statusText, forcedHeaders, forcedBody)
+        let dur = time.elapsed(startMs)
+
+        let eventId = _recordEvent(
+            store,
+            listenerId,
+            "http",
+            req.method,
+            req.path,
+            targetBase,
+            code,
+            dur,
+            forcedBody.byteLen,
+            reqHeadersJson,
+            req.body,
+            json.encode(forcedHeaders),
+            forcedBody,
+            formatHexPreview(forcedBody),
+            "Forced status ${code}"
+        )
+
+        _emitSummary(
+            eventId,
+            listenerId,
+            "http",
+            req.method,
+            req.path,
+            targetBase,
+            code,
+            dur,
+            forcedBody.byteLen,
+            "Forced status ${code}"
+        )
+
+        conn.close()
+        return
+    }
+
+    let fwdHeaders = _forwardHeadersMap(req.headers)
+
+    match client.fetch(fullUrl, req.method, req.body, fwdHeaders, {}, 15000) {
+        ok(res) => {
+            _writeHttpHeadersResponse(conn, res.status, res.statusText, res.headers, res.body)
+            let dur = time.elapsed(startMs)
+            let resHeadersJson = json.encode(_headersJsonFromHttpHeaders(res.headers))
+
+            let eventId = _recordEvent(
+                store,
+                listenerId,
+                "http",
+                req.method,
+                req.path,
+                targetBase,
+                res.status,
+                dur,
+                res.body.byteLen,
+                reqHeadersJson,
+                req.body,
+                resHeadersJson,
+                res.body,
+                formatHexPreview(res.body),
+                ""
+            )
+
+            _emitSummary(
+                eventId,
+                listenerId,
+                "http",
+                req.method,
+                req.path,
+                targetBase,
+                res.status,
+                dur,
+                res.body.byteLen,
+                ""
+            )
+        }
+        error(errMsg) => {
+            let errBody = "{\"error\":\"Bad Gateway\",\"detail\":${json.encode(errMsg)}}"
+            let errHeaders: Map<string, string> = {"Content-Type": "application/json"}
+            _writeHttpResponse(conn, 502, "Bad Gateway", errHeaders, errBody)
+            let dur = time.elapsed(startMs)
+
+            let eventId = _recordEvent(
+                store,
+                listenerId,
+                "http",
+                req.method,
+                req.path,
+                targetBase,
+                502,
+                dur,
+                errBody.byteLen,
+                reqHeadersJson,
+                req.body,
+                json.encode(errHeaders),
+                errBody,
+                formatHexPreview(errBody),
+                errMsg
+            )
+
+            _emitSummary(
+                eventId,
+                listenerId,
+                "http",
+                req.method,
+                req.path,
+                targetBase,
+                502,
+                dur,
+                errBody.byteLen,
+                errMsg
+            )
+        }
+    }
+
+    conn.close()
+}
+
+fn _handleTcpConn(
+    store: PacemanStore?,
+    listenerId: int,
+    targetHost: string,
+    targetPort: int,
+    conn: TcpStream
+) -> Unit {
+    let startMs = time.monotonicMs()
+    let targetLabel = "${targetHost}:${targetPort}"
+    let chaos = _getChaos(listenerId)
+
+    if chaos.delayMs > 0 {
+        time.sleep(chaos.delayMs)
+    }
+
+    let reqData = conn.recv(16384, 3000) catch => ""
+    let dropped = _shouldDrop(listenerId, chaos.dropRatePct)
+
+    if dropped {
+        let dur = time.elapsed(startMs)
+        let errMsg = "TCP chunk dropped by chaos rule (${chaos.dropRatePct}%)"
+
+        let eventId = _recordEvent(
+            store,
+            listenerId,
+            "tcp",
+            "TCP",
+            "-> ${targetLabel}",
+            targetLabel,
+            0,
+            dur,
+            reqData.byteLen,
+            "{}",
+            reqData,
+            "{}",
+            "",
+            formatHexPreview(reqData),
+            errMsg
+        )
+
+        _emitSummary(
+            eventId,
+            listenerId,
+            "tcp",
+            "TCP",
+            "-> ${targetLabel}",
+            targetLabel,
+            0,
+            dur,
+            reqData.byteLen,
+            errMsg
+        )
+
+        conn.close()
+        return
+    }
+
+    match TcpStream.connect(targetHost, targetPort, 5000) {
+        ok(upstream) => {
+            if !reqData.isEmpty {
+                let _ = upstream.sendAll(reqData)
+            }
+
+            let resData = upstream.recv(16384, 3000) catch => ""
+
+            if !resData.isEmpty {
+                let _ = conn.sendAll(resData)
+            }
+
+            upstream.close()
+            let dur = time.elapsed(startMs)
+            let totalBytes = reqData.byteLen + resData.byteLen
+            let hex = formatHexPreview(
+                if !resData.isEmpty {
+                    resData
+                } else {
+                    reqData
+                }
+            )
+
+            let eventId = _recordEvent(
+                store,
+                listenerId,
+                "tcp",
+                "TCP",
+                "-> ${targetLabel}",
+                targetLabel,
+                200,
+                dur,
+                totalBytes,
+                "{}",
+                reqData,
+                "{}",
+                resData,
+                hex,
+                ""
+            )
+
+            _emitSummary(
+                eventId,
+                listenerId,
+                "tcp",
+                "TCP",
+                "-> ${targetLabel}",
+                targetLabel,
+                200,
+                dur,
+                totalBytes,
+                ""
+            )
+        }
+        error(errMsg) => {
+            let dur = time.elapsed(startMs)
+
+            let eventId = _recordEvent(
+                store,
+                listenerId,
+                "tcp",
+                "TCP",
+                "-> ${targetLabel}",
+                targetLabel,
+                0,
+                dur,
+                reqData.byteLen,
+                "{}",
+                reqData,
+                "{}",
+                "",
+                formatHexPreview(reqData),
+                errMsg
+            )
+
+            _emitSummary(
+                eventId,
+                listenerId,
+                "tcp",
+                "TCP",
+                "-> ${targetLabel}",
+                targetLabel,
+                0,
+                dur,
+                reqData.byteLen,
+                errMsg
+            )
+        }
+    }
+
+    conn.close()
+}
+
+actor ProxyListenerActor {
+    var listenerId: int = 0
+
+    fn run(
+        listenerId: int,
+        protocol: string,
+        listenPort: int,
+        targetHost: string,
+        targetPort: int,
+        dbPath: string
+    ) -> Unit {
+        self.listenerId = listenerId
+
+        let listener = match TcpListener.bind("127.0.0.1", listenPort, 128, true) {
+            ok(l) => l
+            error(err) => {
+                _state.running[listenerId] = false
+                _emitSummary(
+                    0,
+                    listenerId,
+                    protocol,
+                    "ERR",
+                    "bind :${listenPort}",
+                    "${targetHost}:${targetPort}",
+                    0,
+                    0,
+                    0,
+                    err
+                )
+                return
+            }
+        }
+
+        let storeOpt: PacemanStore? = match PacemanStore.open(dbPath) {
+            ok(s) => s
+            error(_) => null
+        }
+
+        let client = http.HttpClient(http.HttpClientConfig(keepAlive: false))
+        let proto = protocol.trim().toLower()
+
+        while _state.running.get(listenerId) ?? false {
+            match listener.accept(250) {
+                ok(conn) => {
+                    if proto == "tcp" {
+                        _handleTcpConn(storeOpt, listenerId, targetHost, targetPort, conn)
+                    } else {
+                        _handleHttpConn(storeOpt, client, listenerId, targetHost, targetPort, conn)
+                    }
+                }
+                error(_) => {
+                }
+            }
+        }
+
+        listener.close()
+
+        if storeOpt != null {
+            storeOpt!.close()
+        }
+    }
+}
+
+/// Manages active local proxy listeners and chaos rules.
+export class ProxyManager {
+    var _actors: Map<int, ProxyListenerActor>
+
+    fn init(dbPath: string, onEvent: (string) -> Unit) {
+        self._actors = {}
+        _state.dbPath = dbPath
+        _state.onEvent = onEvent
+    }
+
+    fn startListener(
+        listenerId: int,
+        protocol: string,
+        listenPort: int,
+        targetHost: string,
+        targetPort: int,
+        delayMs: int,
+        dropRatePct: int,
+        forceStatus: int
+    ) -> Result<Unit, string> {
+        if listenPort <= 0 || listenPort > 65535 {
+            return error("Listen port must be between 1 and 65535")
+        }
+
+        if targetPort <= 0 || targetPort > 65535 {
+            return error("Target port must be between 1 and 65535")
+        }
+
+        if _state.running.get(listenerId) ?? false {
+            self.updateChaos(listenerId, delayMs, dropRatePct, forceStatus)
+            return ok()
+        }
+
+        _state.chaos[listenerId] = ProxyChaos(delayMs, dropRatePct, forceStatus)
+        _state.running[listenerId] = true
+
+        let worker = ProxyListenerActor()
+        self._actors[listenerId] = worker
+        let host = if targetHost.trim().isEmpty {
+            "127.0.0.1"
+        } else {
+            targetHost.trim()
+        }
+
+        worker.run(listenerId, protocol, listenPort, host, targetPort, _state.dbPath)
+        return ok()
+    }
+
+    fn stopListener(listenerId: int) -> Unit {
+        _state.running[listenerId] = false
+        let _ = self._actors.remove(listenerId)
+    }
+
+    fn updateChaos(listenerId: int, delayMs: int, dropRatePct: int, forceStatus: int) -> Unit {
+        _state.chaos[listenerId] = ProxyChaos(delayMs, dropRatePct, forceStatus)
+    }
+
+    fn runningIds() -> List<int> {
+        var ids: List<int> = []
+
+        for k in _state.running.keys() {
+            if _state.running.get(k) ?? false {
+                ids.push(k)
+            }
+        }
+
+        return ids
+    }
+
+    fn stopAll() -> Unit {
+        for k in _state.running.keys() {
+            _state.running[k] = false
+        }
+
+        self._actors = {}
+    }
+}

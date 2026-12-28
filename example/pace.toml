@@ -20,7 +20,7 @@ centered = true
 maximized = true
 decorated = false
 devTools = true
-backgroundColor = "#191919"
+backgroundColor = "#111113"
 
 [tool.husk.build]
 devUrl = "http://localhost:3000"

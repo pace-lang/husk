@@ -66,6 +66,14 @@ export class PacemanStore {
                 "                CREATE TABLE IF NOT EXISTS history (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    method TEXT NOT NULL,\n                    url TEXT NOT NULL,\n                    status INTEGER NOT NULL,\n                    status_text TEXT NOT NULL,\n                    duration_ms INTEGER NOT NULL,\n                    size_bytes INTEGER NOT NULL,\n                    request_headers_json TEXT NOT NULL,\n                    request_body TEXT NOT NULL,\n                    response_headers_json TEXT NOT NULL,\n                    response_body TEXT NOT NULL,\n                    error_msg TEXT NOT NULL,\n                    created_at INTEGER NOT NULL\n                )\n                "
             )?
 
+            self.db.execute(
+                "                CREATE TABLE IF NOT EXISTS proxy_listeners (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    name TEXT NOT NULL,\n                    protocol TEXT NOT NULL DEFAULT 'http',\n                    listen_port INTEGER NOT NULL,\n                    target_host TEXT NOT NULL DEFAULT '127.0.0.1',\n                    target_port INTEGER NOT NULL,\n                    delay_ms INTEGER NOT NULL DEFAULT 0,\n                    drop_rate_pct INTEGER NOT NULL DEFAULT 0,\n                    force_status INTEGER NOT NULL DEFAULT 0,\n                    created_at INTEGER NOT NULL\n                )\n                "
+            )?
+
+            self.db.execute(
+                "                CREATE TABLE IF NOT EXISTS proxy_events (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    listener_id INTEGER NOT NULL,\n                    protocol TEXT NOT NULL,\n                    method TEXT NOT NULL,\n                    path TEXT NOT NULL,\n                    target TEXT NOT NULL,\n                    status INTEGER NOT NULL,\n                    duration_ms INTEGER NOT NULL,\n                    size_bytes INTEGER NOT NULL,\n                    req_headers_json TEXT NOT NULL,\n                    req_body TEXT NOT NULL,\n                    res_headers_json TEXT NOT NULL,\n                    res_body TEXT NOT NULL,\n                    hex_preview TEXT NOT NULL,\n                    error_msg TEXT NOT NULL,\n                    created_at INTEGER NOT NULL\n                )\n                "
+            )?
+
             return ok()
         })
     }
@@ -418,6 +426,325 @@ export class PacemanStore {
 
     fn clearHistory() -> Result<Unit, string> {
         self.db.execute("DELETE FROM history")?
+        return ok()
+    }
+
+    fn listListeners() -> Result<List<JsonValue>, string> {
+        var items: List<JsonValue> = []
+
+        self
+            .db
+            .each(
+                "SELECT id, name, protocol, listen_port, target_host, target_port, delay_ms, drop_rate_pct, force_status, created_at FROM proxy_listeners ORDER BY id ASC",
+                (row: Row) -> Unit => {
+                    items.push(JsonValue.ofObject({
+                        "id": JsonValue.ofInt(row.int(0)),
+                        "name": JsonValue.ofString(row.text(1)),
+                        "protocol": JsonValue.ofString(row.text(2)),
+                        "listenPort": JsonValue.ofInt(row.int(3)),
+                        "targetHost": JsonValue.ofString(row.text(4)),
+                        "targetPort": JsonValue.ofInt(row.int(5)),
+                        "delayMs": JsonValue.ofInt(row.int(6)),
+                        "dropRatePct": JsonValue.ofInt(row.int(7)),
+                        "forceStatus": JsonValue.ofInt(row.int(8)),
+                        "createdAt": JsonValue.ofInt(row.int(9))
+                    }))
+                }
+            )?
+
+        return ok(items)
+    }
+
+    fn saveListener(
+        id: int,
+        name: string,
+        protocol: string,
+        listenPort: int,
+        targetHost: string,
+        targetPort: int,
+        delayMs: int,
+        dropRatePct: int,
+        forceStatus: int
+    ) -> Result<JsonValue, string> {
+        let now = time.now()
+
+        if id > 0 {
+            let _ = self.db.executeParams(
+                "UPDATE proxy_listeners SET name = ?, protocol = ?, listen_port = ?, target_host = ?, target_port = ?, delay_ms = ?, drop_rate_pct = ?, force_status = ? WHERE id = ?",
+                [
+                    SqlValue.Text(val: name),
+                    SqlValue.Text(val: protocol),
+                    SqlValue.Int(val: listenPort),
+                    SqlValue.Text(val: targetHost),
+                    SqlValue.Int(val: targetPort),
+                    SqlValue.Int(val: delayMs),
+                    SqlValue.Int(val: dropRatePct),
+                    SqlValue.Int(val: forceStatus),
+                    SqlValue.Int(val: id)
+                ]
+            )?
+
+            return ok(JsonValue.ofObject({
+                "id": JsonValue.ofInt(id),
+                "name": JsonValue.ofString(name),
+                "protocol": JsonValue.ofString(protocol),
+                "listenPort": JsonValue.ofInt(listenPort),
+                "targetHost": JsonValue.ofString(targetHost),
+                "targetPort": JsonValue.ofInt(targetPort),
+                "delayMs": JsonValue.ofInt(delayMs),
+                "dropRatePct": JsonValue.ofInt(dropRatePct),
+                "forceStatus": JsonValue.ofInt(forceStatus),
+                "createdAt": JsonValue.ofInt(now)
+            }))
+        }
+
+        let _ = self.db.executeParams(
+            "INSERT INTO proxy_listeners (name, protocol, listen_port, target_host, target_port, delay_ms, drop_rate_pct, force_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                SqlValue.Text(val: name),
+                SqlValue.Text(val: protocol),
+                SqlValue.Int(val: listenPort),
+                SqlValue.Text(val: targetHost),
+                SqlValue.Int(val: targetPort),
+                SqlValue.Int(val: delayMs),
+                SqlValue.Int(val: dropRatePct),
+                SqlValue.Int(val: forceStatus),
+                SqlValue.Int(val: now)
+            ]
+        )?
+
+        let newId = self.db.lastInsertRowId()
+
+        return ok(JsonValue.ofObject({
+            "id": JsonValue.ofInt(newId),
+            "name": JsonValue.ofString(name),
+            "protocol": JsonValue.ofString(protocol),
+            "listenPort": JsonValue.ofInt(listenPort),
+            "targetHost": JsonValue.ofString(targetHost),
+            "targetPort": JsonValue.ofInt(targetPort),
+            "delayMs": JsonValue.ofInt(delayMs),
+            "dropRatePct": JsonValue.ofInt(dropRatePct),
+            "forceStatus": JsonValue.ofInt(forceStatus),
+            "createdAt": JsonValue.ofInt(now)
+        }))
+    }
+
+    fn updateListenerChaos(
+        id: int,
+        delayMs: int,
+        dropRatePct: int,
+        forceStatus: int
+    ) -> Result<Unit, string> {
+        let _ = self.db.executeParams(
+            "UPDATE proxy_listeners SET delay_ms = ?, drop_rate_pct = ?, force_status = ? WHERE id = ?",
+            [
+                SqlValue.Int(val: delayMs),
+                SqlValue.Int(val: dropRatePct),
+                SqlValue.Int(val: forceStatus),
+                SqlValue.Int(val: id)
+            ]
+        )?
+
+        return ok()
+    }
+
+    fn deleteListener(id: int) -> Result<Unit, string> {
+        let _ = self.db.executeParams(
+            "DELETE FROM proxy_listeners WHERE id = ?",
+            [SqlValue.Int(val: id)]
+        )?
+
+        return ok()
+    }
+
+    fn recordProxyEvent(
+        listenerId: int,
+        protocol: string,
+        method: string,
+        path: string,
+        target: string,
+        status: int,
+        durationMs: int,
+        sizeBytes: int,
+        reqHeadersJson: string,
+        reqBody: string,
+        resHeadersJson: string,
+        resBody: string,
+        hexPreview: string,
+        errorMsg: string
+    ) -> Result<int, string> {
+        let now = time.now()
+
+        let _ = self.db.executeParams(
+            "INSERT INTO proxy_events (listener_id, protocol, method, path, target, status, duration_ms, size_bytes, req_headers_json, req_body, res_headers_json, res_body, hex_preview, error_msg, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                SqlValue.Int(val: listenerId),
+                SqlValue.Text(val: protocol),
+                SqlValue.Text(val: method),
+                SqlValue.Text(val: path),
+                SqlValue.Text(val: target),
+                SqlValue.Int(val: status),
+                SqlValue.Int(val: durationMs),
+                SqlValue.Int(val: sizeBytes),
+                SqlValue.Text(val: reqHeadersJson),
+                SqlValue.Text(val: reqBody),
+                SqlValue.Text(val: resHeadersJson),
+                SqlValue.Text(val: resBody),
+                SqlValue.Text(val: hexPreview),
+                SqlValue.Text(val: errorMsg),
+                SqlValue.Int(val: now)
+            ]
+        )?
+
+        return ok(self.db.lastInsertRowId())
+    }
+
+    fn listProxyEvents(filterText: string = "", protocol: string = "", limit: int = 200) -> Result<List<JsonValue>, string> {
+        var items: List<JsonValue> = []
+        let cleanProto = protocol.trim().toLower()
+        let cleanFilter = filterText.trim()
+        let pattern = "%${cleanFilter}%"
+
+        if !cleanProto.isEmpty && cleanProto != "all" && !cleanFilter.isEmpty {
+            self.db.eachParams(
+                "SELECT id, listener_id, protocol, method, path, target, status, duration_ms, size_bytes, error_msg, created_at FROM proxy_events WHERE protocol = ? AND (path LIKE ? OR method LIKE ? OR req_body LIKE ? OR res_body LIKE ? OR target LIKE ?) ORDER BY id DESC LIMIT ?",
+                [
+                    SqlValue.Text(val: cleanProto),
+                    SqlValue.Text(val: pattern),
+                    SqlValue.Text(val: pattern),
+                    SqlValue.Text(val: pattern),
+                    SqlValue.Text(val: pattern),
+                    SqlValue.Text(val: pattern),
+                    SqlValue.Int(val: limit)
+                ],
+                (row: Row) -> Unit => {
+                    items.push(JsonValue.ofObject({
+                        "id": JsonValue.ofInt(row.int(0)),
+                        "listenerId": JsonValue.ofInt(row.int(1)),
+                        "protocol": JsonValue.ofString(row.text(2)),
+                        "method": JsonValue.ofString(row.text(3)),
+                        "path": JsonValue.ofString(row.text(4)),
+                        "target": JsonValue.ofString(row.text(5)),
+                        "status": JsonValue.ofInt(row.int(6)),
+                        "durationMs": JsonValue.ofInt(row.int(7)),
+                        "sizeBytes": JsonValue.ofInt(row.int(8)),
+                        "error": JsonValue.ofString(row.text(9)),
+                        "createdAt": JsonValue.ofInt(row.int(10))
+                    }))
+                }
+            )?
+        } else {
+            if !cleanProto.isEmpty && cleanProto != "all" {
+                self.db.eachParams(
+                    "SELECT id, listener_id, protocol, method, path, target, status, duration_ms, size_bytes, error_msg, created_at FROM proxy_events WHERE protocol = ? ORDER BY id DESC LIMIT ?",
+                    [SqlValue.Text(val: cleanProto), SqlValue.Int(val: limit)],
+                    (row: Row) -> Unit => {
+                        items.push(JsonValue.ofObject({
+                            "id": JsonValue.ofInt(row.int(0)),
+                            "listenerId": JsonValue.ofInt(row.int(1)),
+                            "protocol": JsonValue.ofString(row.text(2)),
+                            "method": JsonValue.ofString(row.text(3)),
+                            "path": JsonValue.ofString(row.text(4)),
+                            "target": JsonValue.ofString(row.text(5)),
+                            "status": JsonValue.ofInt(row.int(6)),
+                            "durationMs": JsonValue.ofInt(row.int(7)),
+                            "sizeBytes": JsonValue.ofInt(row.int(8)),
+                            "error": JsonValue.ofString(row.text(9)),
+                            "createdAt": JsonValue.ofInt(row.int(10))
+                        }))
+                    }
+                )?
+            } else {
+                if !cleanFilter.isEmpty {
+                    self.db.eachParams(
+                        "SELECT id, listener_id, protocol, method, path, target, status, duration_ms, size_bytes, error_msg, created_at FROM proxy_events WHERE (path LIKE ? OR method LIKE ? OR req_body LIKE ? OR res_body LIKE ? OR target LIKE ?) ORDER BY id DESC LIMIT ?",
+                        [
+                            SqlValue.Text(val: pattern),
+                            SqlValue.Text(val: pattern),
+                            SqlValue.Text(val: pattern),
+                            SqlValue.Text(val: pattern),
+                            SqlValue.Text(val: pattern),
+                            SqlValue.Int(val: limit)
+                        ],
+                        (row: Row) -> Unit => {
+                            items.push(JsonValue.ofObject({
+                                "id": JsonValue.ofInt(row.int(0)),
+                                "listenerId": JsonValue.ofInt(row.int(1)),
+                                "protocol": JsonValue.ofString(row.text(2)),
+                                "method": JsonValue.ofString(row.text(3)),
+                                "path": JsonValue.ofString(row.text(4)),
+                                "target": JsonValue.ofString(row.text(5)),
+                                "status": JsonValue.ofInt(row.int(6)),
+                                "durationMs": JsonValue.ofInt(row.int(7)),
+                                "sizeBytes": JsonValue.ofInt(row.int(8)),
+                                "error": JsonValue.ofString(row.text(9)),
+                                "createdAt": JsonValue.ofInt(row.int(10))
+                            }))
+                        }
+                    )?
+                } else {
+                    self.db.eachParams(
+                        "SELECT id, listener_id, protocol, method, path, target, status, duration_ms, size_bytes, error_msg, created_at FROM proxy_events ORDER BY id DESC LIMIT ?",
+                        [SqlValue.Int(val: limit)],
+                        (row: Row) -> Unit => {
+                            items.push(JsonValue.ofObject({
+                                "id": JsonValue.ofInt(row.int(0)),
+                                "listenerId": JsonValue.ofInt(row.int(1)),
+                                "protocol": JsonValue.ofString(row.text(2)),
+                                "method": JsonValue.ofString(row.text(3)),
+                                "path": JsonValue.ofString(row.text(4)),
+                                "target": JsonValue.ofString(row.text(5)),
+                                "status": JsonValue.ofInt(row.int(6)),
+                                "durationMs": JsonValue.ofInt(row.int(7)),
+                                "sizeBytes": JsonValue.ofInt(row.int(8)),
+                                "error": JsonValue.ofString(row.text(9)),
+                                "createdAt": JsonValue.ofInt(row.int(10))
+                            }))
+                        }
+                    )?
+                }
+            }
+        }
+
+        return ok(items)
+    }
+
+    fn getProxyEvent(id: int) -> Result<JsonValue?, string> {
+        var found: JsonValue? = null
+
+        self.db.eachParams(
+            "SELECT id, listener_id, protocol, method, path, target, status, duration_ms, size_bytes, req_headers_json, req_body, res_headers_json, res_body, hex_preview, error_msg, created_at FROM proxy_events WHERE id = ? LIMIT 1",
+            [SqlValue.Int(val: id)],
+            (row: Row) -> Unit => {
+                let reqHeaders = json.parse(row.text(9)) catch => JsonValue.ofObject({})
+                let resHeaders = json.parse(row.text(11)) catch => JsonValue.ofObject({})
+
+                found = JsonValue.ofObject({
+                    "id": JsonValue.ofInt(row.int(0)),
+                    "listenerId": JsonValue.ofInt(row.int(1)),
+                    "protocol": JsonValue.ofString(row.text(2)),
+                    "method": JsonValue.ofString(row.text(3)),
+                    "path": JsonValue.ofString(row.text(4)),
+                    "target": JsonValue.ofString(row.text(5)),
+                    "status": JsonValue.ofInt(row.int(6)),
+                    "durationMs": JsonValue.ofInt(row.int(7)),
+                    "sizeBytes": JsonValue.ofInt(row.int(8)),
+                    "requestHeaders": reqHeaders,
+                    "requestBody": JsonValue.ofString(row.text(10)),
+                    "responseHeaders": resHeaders,
+                    "responseBody": JsonValue.ofString(row.text(12)),
+                    "hexPreview": JsonValue.ofString(row.text(13)),
+                    "error": JsonValue.ofString(row.text(14)),
+                    "createdAt": JsonValue.ofInt(row.int(15))
+                })
+            }
+        )?
+
+        return ok(found)
+    }
+
+    fn clearProxyEvents() -> Result<Unit, string> {
+        self.db.execute("DELETE FROM proxy_events")?
         return ok()
     }
 

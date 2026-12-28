@@ -59,6 +59,48 @@ export interface HttpSendResponse {
   error: string
 }
 
+export type ProxyProtocol = "http" | "tcp"
+
+export interface ProxyListenerItem {
+  id: number
+  name: string
+  protocol: ProxyProtocol
+  listenPort: number
+  targetHost: string
+  targetPort: number
+  delayMs: number
+  dropRatePct: number
+  forceStatus: number
+  createdAt: number
+}
+
+export interface ProxyListenersPayload {
+  listeners: ProxyListenerItem[]
+  runningIds: number[]
+}
+
+export interface ProxyEventSummary {
+  id: number
+  listenerId: number
+  protocol: ProxyProtocol
+  method: string
+  path: string
+  target: string
+  status: number
+  durationMs: number
+  sizeBytes: number
+  error: string
+  createdAt: number
+}
+
+export interface ProxyEventDetail extends ProxyEventSummary {
+  requestHeaders: Record<string, string | string[]>
+  requestBody: string
+  responseHeaders: Record<string, string | string[]>
+  responseBody: string
+  hexPreview: string
+}
+
 declare global {
   interface Window {
     __huskReady?: boolean

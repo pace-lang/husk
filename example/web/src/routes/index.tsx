@@ -14,8 +14,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { KeyValueEditor, emptyKvRow } from "@/components/key-value-editor"
 import { ResponseViewer } from "@/components/response-viewer"
+import { RulesPanel } from "@/components/rules-panel"
 import { StudioSidebar } from "@/components/sidebar"
-import { Titlebar } from "@/components/titlebar"
+import { Titlebar, type AppMode } from "@/components/titlebar"
+import { TrafficPanel } from "@/components/traffic-panel"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -49,6 +51,11 @@ import {
   type HistorySummaryItem,
   type HttpSendResponse,
   type KeyValueRow,
+  type ProxyEventDetail,
+  type ProxyEventSummary,
+  type ProxyListenerItem,
+  type ProxyListenersPayload,
+  type ProxyProtocol,
   type SavedRequestItem,
 } from "@/lib/husk"
 
@@ -204,6 +211,135 @@ function PacemanApp() {
   const [collectionDialogOpen, setCollectionDialogOpen] = useState(false)
   const [newCollectionName, setNewCollectionName] = useState("")
 
+  // App mode & WireTap proxy state
+  const [appMode, setAppMode] = useState<AppMode>("client")
+  const [proxyListeners, setProxyListeners] = useState<ProxyListenerItem[]>([])
+  const [runningListenerIds, setRunningListenerIds] = useState<Set<number>>(
+    () => new Set(),
+  )
+  const [proxyEvents, setProxyEvents] = useState<ProxyEventSummary[]>([])
+
+  const refreshListeners = useCallback(async () => {
+    if (!hasHuskIpc()) return
+    try {
+      const data = await invokeHusk<ProxyListenersPayload>(
+        "proxy_listListeners",
+      )
+      setProxyListeners(data.listeners ?? [])
+      setRunningListenerIds(new Set(data.runningIds ?? []))
+    } catch {
+      // ignore when outside Husk
+    }
+  }, [])
+
+  const refreshProxyEvents = useCallback(
+    async (filterText = "", protocol = "all") => {
+      if (!hasHuskIpc()) return
+      try {
+        const list = await invokeHusk<ProxyEventSummary[]>("proxy_listEvents", {
+          filterText,
+          protocol,
+          limit: 200,
+        })
+        setProxyEvents(list ?? [])
+      } catch {
+        // ignore
+      }
+    },
+    [],
+  )
+
+  useEffect(() => {
+    if (!ipcConnected) return
+    void refreshListeners()
+    void refreshProxyEvents()
+    return subscribeHuskEvent("proxy:event", (payload) => {
+      const ev = payload as ProxyEventSummary
+      if (!ev || typeof ev !== "object") return
+      setProxyEvents((prev) => [ev, ...prev].slice(0, 500))
+    })
+  }, [ipcConnected, refreshListeners, refreshProxyEvents])
+
+  const handleSaveListener = useCallback(
+    async (payload: {
+      id: number
+      name: string
+      protocol: ProxyProtocol
+      listenPort: number
+      targetHost: string
+      targetPort: number
+      delayMs: number
+      dropRatePct: number
+      forceStatus: number
+    }) => {
+      await invokeHusk("proxy_saveListener", payload)
+      await refreshListeners()
+      setStatusNote(`Saved proxy listener "${payload.name}"`)
+    },
+    [refreshListeners],
+  )
+
+  const handleDeleteListener = useCallback(
+    async (id: number) => {
+      await invokeHusk("proxy_deleteListener", { id })
+      await refreshListeners()
+      setStatusNote("Deleted proxy listener")
+    },
+    [refreshListeners],
+  )
+
+  const handleToggleListener = useCallback(
+    async (listener: ProxyListenerItem) => {
+      const isActive = runningListenerIds.has(listener.id)
+      if (isActive) {
+        await invokeHusk("proxy_stopListener", { id: listener.id })
+        setStatusNote(`Stopped proxy "${listener.name}"`)
+      } else {
+        await invokeHusk("proxy_startListener", {
+          id: listener.id,
+          protocol: listener.protocol,
+          listenPort: listener.listenPort,
+          targetHost: listener.targetHost,
+          targetPort: listener.targetPort,
+          delayMs: listener.delayMs,
+          dropRatePct: listener.dropRatePct,
+          forceStatus: listener.forceStatus,
+        })
+        setStatusNote(
+          `Listening on 127.0.0.1:${listener.listenPort} → ${listener.targetHost}:${listener.targetPort}`,
+        )
+      }
+      await refreshListeners()
+    },
+    [runningListenerIds, refreshListeners],
+  )
+
+  const handleUpdateChaos = useCallback(
+    async (
+      id: number,
+      delayMs: number,
+      dropRatePct: number,
+      forceStatus: number,
+    ) => {
+      await invokeHusk("proxy_updateChaos", {
+        id,
+        delayMs,
+        dropRatePct,
+        forceStatus,
+      })
+      await refreshListeners()
+      setStatusNote("Applied live chaos rules")
+    },
+    [refreshListeners],
+  )
+
+  const handleClearProxyEvents = useCallback(() => {
+    void invokeHusk("proxy_clearEvents").then(() => {
+      setProxyEvents([])
+      setStatusNote("Cleared captured traffic")
+    })
+  }, [])
+
   // Subscribe to Husk native events
   useEffect(() => {
     setIpcConnected(hasHuskIpc())
@@ -232,6 +368,37 @@ function PacemanApp() {
   const requests = appStateQuery.data?.requests ?? []
   const appVersion = appStateQuery.data?.version ?? ""
   const history = historyQuery.data ?? []
+
+  const handleOpenCapturedInClient = useCallback(
+    (detail: ProxyEventDetail) => {
+      const fullUrl = detail.target.startsWith("http")
+        ? `${detail.target}${detail.path}`
+        : `http://${detail.target}${detail.path}`
+      const hdrRows: KeyValueRow[] = Object.entries(
+        detail.requestHeaders ?? {},
+      ).map(([k, v]) => ({
+        key: k,
+        value: Array.isArray(v) ? v.join(", ") : String(v),
+        enabled: true,
+      }))
+      hdrRows.push(emptyKvRow())
+      const next: RequestTabState = {
+        ...createBlankTab(getDefaultCollectionId(collections)),
+        name: `${detail.method} ${detail.path}`,
+        method: detail.method,
+        url: fullUrl,
+        headers: hdrRows,
+        body: detail.requestBody ?? "",
+        reqTab: detail.requestBody?.trim() ? "body" : "headers",
+        dirty: true,
+      }
+      setTabs((prev) => [...prev, next])
+      setActiveTabKey(next.tabKey)
+      setAppMode("client")
+      setStatusNote(`Loaded captured ${detail.method} ${detail.path} into Client`)
+    },
+    [collections],
+  )
 
   // Open first saved request once on initial load
   useEffect(() => {
@@ -630,6 +797,9 @@ function PacemanApp() {
         sidebarOpen={sidebarOpen}
         splitLayout={splitLayout}
         isMaximized={isMaximized}
+        appMode={appMode}
+        activeProxyCount={runningListenerIds.size}
+        onChangeMode={setAppMode}
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
         onToggleSplit={() =>
           setSplitLayout((l) => (l === "horizontal" ? "vertical" : "horizontal"))
@@ -638,6 +808,32 @@ function PacemanApp() {
       />
 
       {/* Main Workspace */}
+      {appMode === "traffic" ? (
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <TrafficPanel
+            ipcConnected={ipcConnected}
+            listeners={proxyListeners}
+            runningIds={runningListenerIds}
+            events={proxyEvents}
+            onToggleListener={(l) => void handleToggleListener(l)}
+            onRefreshEvents={(ft, proto) => void refreshProxyEvents(ft, proto)}
+            onClearEvents={handleClearProxyEvents}
+            onOpenInClient={handleOpenCapturedInClient}
+            onGoToRules={() => setAppMode("rules")}
+          />
+        </div>
+      ) : appMode === "rules" ? (
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <RulesPanel
+            listeners={proxyListeners}
+            runningIds={runningListenerIds}
+            onSaveListener={handleSaveListener}
+            onDeleteListener={handleDeleteListener}
+            onToggleListener={handleToggleListener}
+            onUpdateChaos={handleUpdateChaos}
+          />
+        </div>
+      ) : (
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {sidebarOpen && (
           <StudioSidebar
@@ -1035,6 +1231,7 @@ function PacemanApp() {
           </div>
         </main>
       </div>
+      )}
 
       {/* Bottom Status Bar */}
       <footer className="flex h-7 shrink-0 items-center justify-between border-t bg-card px-3 text-[11px] text-muted-foreground select-none">

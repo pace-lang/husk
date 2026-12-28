@@ -1,6 +1,7 @@
 /// Paceman — desktop API client powered by Husk, SQLite, and std.http.
 
 import husk
+import paceman.proxy { ProxyManager }
 import paceman.store { PacemanStore }
 import std.env as env
 import std.http as http
@@ -267,7 +268,7 @@ actor HttpWorker {
     }
 }
 
-fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker) -> Unit {
+fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker, proxy: ProxyManager) -> Unit {
     let appVersion = packageVersion()
 
     let _ = p.bindJson("app_getState", (_params: JsonValue) -> Result<JsonValue, string> => {
@@ -468,6 +469,153 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker) -> Unit {
         let opened = p.openExternal(targetUrl)
         return ok(JsonValue.ofObject({"opened": JsonValue.ofBool(opened)}))
     })
+
+    let _ = p.bindJson("proxy_listListeners", (_params: JsonValue) -> Result<JsonValue, string> => {
+        let listeners = store.listListeners()?
+        let running = proxy.runningIds()
+        var runningJson: List<JsonValue> = []
+
+        for id in running {
+            runningJson.push(JsonValue.ofInt(id))
+        }
+
+        return ok(JsonValue.ofObject({
+            "listeners": JsonValue.ofArray(listeners),
+            "runningIds": JsonValue.ofArray(runningJson)
+        }))
+    })
+
+    let _ = p.bindJson("proxy_saveListener", (params: JsonValue) -> Result<JsonValue, string> => {
+        let obj = _asObj(params)
+        let id = _jsonIntField(obj, "id", 0)
+        let name = _jsonStrField(obj, "name", "Local Proxy").trim()
+        let protocol = _jsonStrField(obj, "protocol", "http").trim().toLower()
+        let listenPort = _jsonIntField(obj, "listenPort", 9000)
+        let targetHost = _jsonStrField(obj, "targetHost", "127.0.0.1").trim()
+        let targetPort = _jsonIntField(obj, "targetPort", 3000)
+        let delayMs = _jsonIntField(obj, "delayMs", 0)
+        let dropRatePct = _jsonIntField(obj, "dropRatePct", 0)
+        let forceStatus = _jsonIntField(obj, "forceStatus", 0)
+
+        if listenPort <= 0 || listenPort > 65535 {
+            return error("Listen port must be between 1 and 65535")
+        }
+
+        if targetPort <= 0 || targetPort > 65535 {
+            return error("Target port must be between 1 and 65535")
+        }
+
+        let safeProto = if protocol == "tcp" {
+            "tcp"
+        } else {
+            "http"
+        }
+
+        let safeHost = if targetHost.isEmpty {
+            "127.0.0.1"
+        } else {
+            targetHost
+        }
+
+        let saved = store.saveListener(
+            id,
+            if name.isEmpty { "Local Proxy" } else { name },
+            safeProto,
+            listenPort,
+            safeHost,
+            targetPort,
+            delayMs,
+            dropRatePct,
+            forceStatus
+        )?
+
+        if id > 0 {
+            proxy.updateChaos(id, delayMs, dropRatePct, forceStatus)
+        }
+
+        return ok(saved)
+    })
+
+    let _ = p.bindJson("proxy_deleteListener", (params: JsonValue) -> Result<JsonValue, string> => {
+        let obj = _asObj(params)
+        let id = _jsonIntField(obj, "id", 0)
+        proxy.stopListener(id)
+        store.deleteListener(id)?
+        return ok(JsonValue.ofObject({"deleted": JsonValue.ofInt(id)}))
+    })
+
+    let _ = p.bindJson("proxy_startListener", (params: JsonValue) -> Result<JsonValue, string> => {
+        let obj = _asObj(params)
+        let id = _jsonIntField(obj, "id", 0)
+        let protocol = _jsonStrField(obj, "protocol", "http")
+        let listenPort = _jsonIntField(obj, "listenPort", 9000)
+        let targetHost = _jsonStrField(obj, "targetHost", "127.0.0.1")
+        let targetPort = _jsonIntField(obj, "targetPort", 3000)
+        let delayMs = _jsonIntField(obj, "delayMs", 0)
+        let dropRatePct = _jsonIntField(obj, "dropRatePct", 0)
+        let forceStatus = _jsonIntField(obj, "forceStatus", 0)
+
+        proxy.startListener(
+            id,
+            protocol,
+            listenPort,
+            targetHost,
+            targetPort,
+            delayMs,
+            dropRatePct,
+            forceStatus
+        )?
+
+        return ok(JsonValue.ofObject({"started": JsonValue.ofBool(true), "id": JsonValue.ofInt(id)}))
+    })
+
+    let _ = p.bindJson("proxy_stopListener", (params: JsonValue) -> Result<JsonValue, string> => {
+        let obj = _asObj(params)
+        let id = _jsonIntField(obj, "id", 0)
+        proxy.stopListener(id)
+        return ok(JsonValue.ofObject({"stopped": JsonValue.ofBool(true), "id": JsonValue.ofInt(id)}))
+    })
+
+    let _ = p.bindJson("proxy_updateChaos", (params: JsonValue) -> Result<JsonValue, string> => {
+        let obj = _asObj(params)
+        let id = _jsonIntField(obj, "id", 0)
+        let delayMs = _jsonIntField(obj, "delayMs", 0)
+        let dropRatePct = _jsonIntField(obj, "dropRatePct", 0)
+        let forceStatus = _jsonIntField(obj, "forceStatus", 0)
+
+        store.updateListenerChaos(id, delayMs, dropRatePct, forceStatus)?
+        proxy.updateChaos(id, delayMs, dropRatePct, forceStatus)
+        return ok(JsonValue.ofObject({"updated": JsonValue.ofBool(true), "id": JsonValue.ofInt(id)}))
+    })
+
+    let _ = p.bindJson("proxy_listEvents", (params: JsonValue) -> Result<JsonValue, string> => {
+        let obj = _asObj(params)
+        let filterText = _jsonStrField(obj, "filterText", "")
+        let protocol = _jsonStrField(obj, "protocol", "all")
+        let limit = _jsonIntField(obj, "limit", 200)
+        let events = store.listProxyEvents(filterText, protocol, limit)?
+        return ok(JsonValue.ofArray(events))
+    })
+
+    let _ = p.bindJson("proxy_getEvent", (params: JsonValue) -> Result<JsonValue, string> => {
+        let obj = _asObj(params)
+        let id = _jsonIntField(obj, "id", 0)
+        let item = store.getProxyEvent(id)?
+
+        if item == null {
+            return error("Captured event not found")
+        }
+
+        return ok(item!)
+    })
+
+    let _ = p.bindUnit("proxy_clearEvents", () -> Unit => {
+        let _ = store.clearProxyEvents()
+    })
+
+    let _ = p.bindAsync("proxy_replay", (paramsJson: string, reply: HuskReply) -> Unit => {
+        worker.send(paramsJson, reply)
+    })
 }
 
 fn _defaultDbPath() -> string {
@@ -509,8 +657,14 @@ fn main() {
             worker.setDbPath(dbPath)
             match Husk.create(manifest.window) {
                 ok(p) => {
-                    _registerBindings(p, store, worker)
+                    let proxy = ProxyManager(dbPath, (payloadJson: string) -> Unit => {
+                        p.dispatch(() -> Unit => {
+                            let _ = p.emit("proxy:event", payloadJson)
+                        })
+                    })
+                    _registerBindings(p, store, worker, proxy)
                     let _ = p.onClose(() -> Unit => {
+                        proxy.stopAll()
                         worker.close()
                         store.close()
                     })
