@@ -25,7 +25,8 @@ export fn runBuild(manifest: HuskManifest, extraArgs: string) -> int {
         }
 
         if !File.exists(entryPath) {
-            println("[husk] Warning: SPA entry '${entryPath}' does not exist after build")
+            println("[husk] Error: SPA entry '${entryPath}' does not exist after build")
+            return 1
         }
     }
 

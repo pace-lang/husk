@@ -26,7 +26,7 @@ fn _printHelp() -> Unit {
     )
 
     println(
-        "  pace husk bundle [--target <t>]      Build and package app (tar | deb | appimage | all)"
+        "  pace husk bundle [--target <t>] [--debug]  Build (--release by default) and package app (tar | deb | appimage | all)"
     )
 
     println(
@@ -97,6 +97,7 @@ fn main() {
         } else {
             if cmd == "bundle" {
                 var target = ""
+                var debugBuild = false
                 var extraBuildArgs = ""
                 var i = 2
 
@@ -115,15 +116,33 @@ fn main() {
                         target = argv[i + 1]
                         i = i + 2
                     } else {
-                        let escaped = shellEscape(arg)
-
-                        extraBuildArgs = if extraBuildArgs.isEmpty {
-                            escaped
+                        if arg == "--debug" {
+                            debugBuild = true
+                            i = i + 1
                         } else {
-                            "${extraBuildArgs} ${escaped}"
-                        }
+                            if arg == "--release" {
+                                debugBuild = false
+                                i = i + 1
+                            } else {
+                                let escaped = shellEscape(arg)
 
-                        i = i + 1
+                                extraBuildArgs = if extraBuildArgs.isEmpty {
+                                    escaped
+                                } else {
+                                    "${extraBuildArgs} ${escaped}"
+                                }
+
+                                i = i + 1
+                            }
+                        }
+                    }
+                }
+
+                if !debugBuild {
+                    extraBuildArgs = if extraBuildArgs.isEmpty {
+                        "--release"
+                    } else {
+                        "--release ${extraBuildArgs}"
                     }
                 }
 

@@ -6,37 +6,6 @@ import pace_husk.util { shellEscape }
 import std.io { Directory, File }
 import std.process as process
 
-fn _xmlEscape(s: string) -> string {
-    return s
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\"", "&quot;")
-        .replace("'", "&apos;")
-}
-
-fn _appStreamXml(meta: PackageMeta, manifest: HuskManifest) -> string {
-    let appId = if manifest.bundle.identifier.trim().isEmpty {
-        "io.pace.${meta.name.replace("_", "-")}"
-    } else {
-        manifest.bundle.identifier.trim()
-    }
-
-    let summary = if manifest.bundle.shortDescription.trim().isEmpty {
-        manifest.window.title
-    } else {
-        manifest.bundle.shortDescription.trim()
-    }
-
-    let safeId = _xmlEscape(appId)
-    let safeName = _xmlEscape(manifest.window.title)
-    let safeSummary = _xmlEscape(summary)
-    let safeDesktop = _xmlEscape("${meta.name}.desktop")
-    let safeVersion = _xmlEscape(meta.version)
-
-    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<component type=\"desktop-application\">\n  <id>${safeId}</id>\n  <name>${safeName}</name>\n  <summary>${safeSummary}</summary>\n  <metadata_license>FSFAP</metadata_license>\n  <project_license>MIT</project_license>\n  <launchable type=\"desktop-id\">${safeDesktop}</launchable>\n  <releases>\n    <release version=\"${safeVersion}\"/>\n  </releases>\n</component>\n"
-}
-
 export fn bundleAppImage(meta: PackageMeta, manifest: HuskManifest, binPath: string, arch: string) -> int {
     if process.which("appimagetool") == null {
         println("[husk] Warning: 'appimagetool' not found; skipping AppImage bundle")
@@ -91,26 +60,12 @@ export fn bundleAppImage(meta: PackageMeta, manifest: HuskManifest, binPath: str
         return 1
     }
 
-    let metaInfoDir = "${appDir}/usr/share/metainfo"
-
-    match Directory.makeAll(metaInfoDir) {
-        ok(_) => {
-            let _ = File.writeText(
-                "${metaInfoDir}/${meta.name}.appdata.xml",
-                _appStreamXml(meta, manifest)
-            )
-        }
-        error(e) => {
-            println("[husk] Warning: failed to create ${metaInfoDir}: ${e}")
-        }
-    }
-
     let d = "\$"
     let appRun = "#!/bin/sh\nHERE=\"${d}(dirname \"${d}(readlink -f \"${d}0\")\")\"\nexport HUSK_DIST_DIR=\"${d}HERE/dist\"\nexec \"${d}HERE/${meta.name}\" \"${d}@\"\n"
     let _ = File.writeText("${appDir}/AppRun", appRun)
     let _ = process.exec("chmod 755 ${shellEscape("${appDir}/AppRun")}")
 
-    let code = process.exec("appimagetool ${shellEscape(appDir)} ${shellEscape(outFile)}") catch => 1
+    let code = process.exec("appimagetool -n ${shellEscape(appDir)} ${shellEscape(outFile)}") catch => 1
 
     if code != 0 {
         println("[husk] Error: appimagetool failed with exit code ${code}")

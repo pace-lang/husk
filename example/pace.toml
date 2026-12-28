@@ -11,7 +11,7 @@ sqlite = "^1.0.0"
 
 [tool.husk]
 title = "Paceman"
-icon = "assets/paceman.svg"
+icon = "assets/paceman.png"
 width = 1280
 height = 820
 minWidth = 860
