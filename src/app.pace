@@ -131,6 +131,7 @@ export class Husk {
     var _schemeHandlers: Map<string, (string) -> Result<HuskAsset, string>>
     var _schemeRequestHandlers: Map<string, (HuskSchemeRequest) -> Result<HuskAsset, string>>
     var _onCloseCb: (() -> Unit)?
+    var _onBeforeCloseCb: (() -> bool)?
     var _onTitleCb: ((string) -> Unit)?
     var _onNewWindowCb: ((string) -> Unit)?
 
@@ -145,6 +146,7 @@ export class Husk {
         self._schemeHandlers = {}
         self._schemeRequestHandlers = {}
         self._onCloseCb = null
+        self._onBeforeCloseCb = null
         self._onTitleCb = null
         self._onNewWindowCb = null
     }
@@ -204,6 +206,7 @@ export class Husk {
                     let cb = p._onCloseCb
                     p._closed = true
                     p._onCloseCb = null
+                    p._onBeforeCloseCb = null
                     p._handlers = {}
                     p._asyncHandlers = {}
                     p._evalCallbacks = {}
@@ -241,6 +244,16 @@ export class Husk {
                 }
 
                 return error("No handler registered for scheme: ${req.scheme}")
+            },
+            () -> bool => {
+                let pOpt = _registry.husks.get(huskId)
+
+                if pOpt != null && pOpt!._onBeforeCloseCb != null {
+                    let cb = pOpt!._onBeforeCloseCb!
+                    return cb()
+                }
+
+                return true
             }
         )
 
@@ -253,6 +266,36 @@ export class Husk {
     /// Registers a callback invoked when the window is closed.
     fn onClose(handler: () -> Unit) -> Husk {
         self._onCloseCb = handler
+        return self
+    }
+
+    /// Registers a vetoable callback invoked when the user tries to close the window.
+    /// Return `false` to cancel closing (e.g., to hide the window to the system tray or confirm unsaved work).
+    fn onBeforeClose(handler: () -> bool) -> Husk {
+        self._onBeforeCloseCb = handler
+        return self
+    }
+
+    /// Creates or updates a system tray icon with "Show Window" and "Quit" menu actions.
+    fn setTray(
+        tooltip: string,
+        iconPath: string = "",
+        onShow: () -> Unit = () -> Unit => {},
+        onQuit: () -> Unit = () -> Unit => {}
+    ) -> Husk {
+        if !self._closed {
+            self._backend.setTray(tooltip, iconPath, onShow, onQuit)
+        }
+
+        return self
+    }
+
+    /// Hides/removes the system tray icon if active.
+    fn removeTray() -> Husk {
+        if !self._closed {
+            self._backend.removeTray()
+        }
+
         return self
     }
 

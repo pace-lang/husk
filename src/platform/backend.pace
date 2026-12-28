@@ -9,6 +9,7 @@ export class HuskBackendCallbacks {
     var onTitleChanged: (string) -> Unit
     var onNewWindow: (string) -> Unit
     var onClosed: () -> Unit
+    var onBeforeClose: () -> bool
     var onSchemeRequest: (HuskSchemeRequest) -> Result<HuskAsset, string>
 
     fn init(
@@ -16,12 +17,14 @@ export class HuskBackendCallbacks {
         onTitleChanged: (string) -> Unit,
         onNewWindow: (string) -> Unit,
         onClosed: () -> Unit,
-        onSchemeRequest: (HuskSchemeRequest) -> Result<HuskAsset, string>
+        onSchemeRequest: (HuskSchemeRequest) -> Result<HuskAsset, string>,
+        onBeforeClose: () -> bool = () -> bool => true
     ) {
         self.onScriptMessage = onScriptMessage
         self.onTitleChanged = onTitleChanged
         self.onNewWindow = onNewWindow
         self.onClosed = onClosed
+        self.onBeforeClose = onBeforeClose
         self.onSchemeRequest = onSchemeRequest
     }
 }
@@ -76,4 +79,6 @@ export trait HuskBackend {
     fn confirmDialog(title: string, message: string) -> bool
     fn setClipboard(text: string) -> Unit
     fn getClipboard() -> string?
+    fn setTray(tooltip: string, iconPath: string, onShow: () -> Unit, onQuit: () -> Unit) -> Unit
+    fn removeTray() -> Unit
 }

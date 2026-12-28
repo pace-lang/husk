@@ -63,7 +63,7 @@ export fn bundleDeb(meta: PackageMeta, manifest: HuskManifest, binPath: string, 
     }
 
     let debPkg = meta.name.replace("_", "-")
-    let control = "Package: ${debPkg}\nVersion: ${meta.version}\nSection: utils\nPriority: optional\nArchitecture: ${arch}\nDepends: libwebkit2gtk-4.1-0, libgtk-3-0\nMaintainer: ${maintainer}\nDescription: ${desc}\n"
+    let control = "Package: ${debPkg}\nVersion: ${meta.version}\nSection: utils\nPriority: optional\nArchitecture: ${arch}\nDepends: libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1\nMaintainer: ${maintainer}\nDescription: ${desc}\n"
     let _ = File.writeText("${rootDir}/DEBIAN/control", control)
 
     let code = process.exec(

@@ -454,7 +454,11 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker, proxy: Pr
                 let _ = p.focus()
             }
             "close" => {
-                p.terminate()
+                if proxy.runningIds().len > 0 {
+                    let _ = p.hide()
+                } else {
+                    p.terminate()
+                }
                 return ok(
                     JsonValue.ofObject(
                         {"action": JsonValue.ofString(action), "maximized": JsonValue.ofBool(false)}
@@ -701,6 +705,25 @@ fn main() {
                         }
                     )
                     _registerBindings(p, store, worker, proxy)
+                    let _ = p.setTray(
+                        "Paceman",
+                        manifest.window.icon,
+                        () -> Unit => {
+                            let _ = p.show()
+                            let _ = p.focus()
+                        },
+                        () -> Unit => {
+                            proxy.stopAll()
+                            p.terminate()
+                        }
+                    )
+                    let _ = p.onBeforeClose(() -> bool => {
+                        if proxy.runningIds().len > 0 {
+                            let _ = p.hide()
+                            return false
+                        }
+                        return true
+                    })
                     let _ = p.onClose(() -> Unit => {
                         proxy.stopAll()
                         worker.close()

@@ -9,6 +9,11 @@ import husk.platform.linux.desktop {
 }
 import husk.platform.linux.dialogs { applyFilters, runFileChooser }
 import husk.platform.linux.ffi {
+    app_indicator_new,
+    app_indicator_set_icon_full,
+    app_indicator_set_menu,
+    app_indicator_set_status,
+    app_indicator_set_title,
     g_cclosure_new,
     g_free,
     g_free_cstr,
@@ -40,9 +45,13 @@ import husk.platform.linux.ffi {
     gtk_main,
     gtk_main_level,
     gtk_main_quit,
+    gtk_menu_item_new_with_label,
+    gtk_menu_new,
+    gtk_menu_shell_append,
     gtk_message_dialog_new,
     gtk_native_dialog_destroy,
     gtk_native_dialog_run,
+    gtk_separator_menu_item_new,
     gtk_show_uri_on_window,
     gtk_widget_destroy,
     gtk_widget_get_realized,
@@ -395,6 +404,52 @@ fn _onTitleNotify(webView: Ptr, _pspec: Ptr, _userData: Ptr) -> Unit {
     }
 }
 
+fn _onDeleteEvent(win: Ptr, _event: Ptr, _a: Ptr, _b: Ptr, _c: Ptr) -> c_int {
+    let bOpt = _findByWindow(win)
+
+    if bOpt != null {
+        let b = bOpt!
+        let allowClose = b._callbacks.onBeforeClose()
+
+        if !allowClose {
+            return 1.toI32()
+        }
+    }
+
+    return 0.toI32()
+}
+
+fn _onTrayShow(_item: Ptr, userData: Ptr, _unused: Ptr) -> Unit {
+    let bOpt = _findByWindow(userData)
+
+    if bOpt != null {
+        let b = bOpt!
+        b.show()
+        b.focus()
+
+        if b._trayShowCb != null {
+            let cb = b._trayShowCb!
+            cb()
+        }
+    }
+}
+
+fn _onTrayQuit(_item: Ptr, userData: Ptr, _unused: Ptr) -> Unit {
+    let bOpt = _findByWindow(userData)
+
+    if bOpt != null {
+        let b = bOpt!
+        b.removeTray()
+
+        if b._trayQuitCb != null {
+            let cb = b._trayQuitCb!
+            cb()
+        } else {
+            b.terminate()
+        }
+    }
+}
+
 fn _onWindowDestroy(widget: Ptr, _unused: Ptr, _userData: Ptr) -> Unit {
     let bOpt = _findByWindow(widget)
 
@@ -402,6 +457,7 @@ fn _onWindowDestroy(widget: Ptr, _unused: Ptr, _userData: Ptr) -> Unit {
         let b = bOpt!
 
         if !b._closed {
+            b.removeTray()
             b._closed = true
             b._window = Ptr.zero()
             b._webView = Ptr.zero()
@@ -505,6 +561,9 @@ export class LinuxWebKitBackend with HuskBackend {
     var _bindingScript: string
     var _userInitScripts: List<string>
     var _callbacks: HuskBackendCallbacks
+    var _trayIndicator: Ptr
+    var _trayShowCb: (() -> Unit)?
+    var _trayQuitCb: (() -> Unit)?
 
     fn init(
         window: Ptr,
@@ -527,6 +586,9 @@ export class LinuxWebKitBackend with HuskBackend {
         self._bindingScript = ""
         self._userInitScripts = []
         self._callbacks = callbacks
+        self._trayIndicator = Ptr.zero()
+        self._trayShowCb = null
+        self._trayQuitCb = null
     }
 
     fn _addUserScriptRaw(js: string) -> Unit {
@@ -1238,6 +1300,86 @@ export class LinuxWebKitBackend with HuskBackend {
 
         return out
     }
+
+    fn setTray(tooltip: string, iconPath: string, onShow: () -> Unit, onQuit: () -> Unit) -> Unit {
+        if self._closed || self._window.isNull() {
+            return
+        }
+
+        self._trayShowCb = onShow
+        self._trayQuitCb = onQuit
+
+        let resolvedIcon = if iconPath.isEmpty {
+            "application-x-executable"
+        } else {
+            let abs = resolveAbsIconPath(iconPath)
+            if abs.isEmpty { iconPath } else { abs }
+        }
+
+        unsafe {
+            if self._trayIndicator.isNull() {
+                let id = slugifyAppId(tooltip)
+                let ind = app_indicator_new(
+                    id.asCStr(),
+                    resolvedIcon.asCStr(),
+                    0.toI32()
+                )
+
+                if ind.isNull() {
+                    return
+                }
+
+                let menu = gtk_menu_new()
+                let showItem = gtk_menu_item_new_with_label("Show Window".asCStr())
+                let sepItem = gtk_separator_menu_item_new()
+                let quitItem = gtk_menu_item_new_with_label("Quit".asCStr())
+
+                let _ = g_signal_connect_data(
+                    showItem,
+                    "activate".asCStr(),
+                    _onTrayShow,
+                    self._window,
+                    Ptr.zero(),
+                    0.toI32()
+                )
+
+                let _ = g_signal_connect_data(
+                    quitItem,
+                    "activate".asCStr(),
+                    _onTrayQuit,
+                    self._window,
+                    Ptr.zero(),
+                    0.toI32()
+                )
+
+                gtk_menu_shell_append(menu, showItem)
+                gtk_menu_shell_append(menu, sepItem)
+                gtk_menu_shell_append(menu, quitItem)
+                gtk_widget_show_all(menu)
+                app_indicator_set_menu(ind, menu)
+                self._trayIndicator = ind
+            } else {
+                app_indicator_set_icon_full(
+                    self._trayIndicator,
+                    resolvedIcon.asCStr(),
+                    tooltip.asCStr()
+                )
+            }
+
+            app_indicator_set_title(self._trayIndicator, tooltip.asCStr())
+            // APP_INDICATOR_STATUS_ACTIVE = 1
+            app_indicator_set_status(self._trayIndicator, 1.toI32())
+        }
+    }
+
+    fn removeTray() -> Unit {
+        if !self._trayIndicator.isNull() {
+            unsafe {
+                // APP_INDICATOR_STATUS_PASSIVE = 0
+                app_indicator_set_status(self._trayIndicator, 0.toI32())
+            }
+        }
+    }
 }
 
 /// Creates a GTK3 + WebKitGTK `LinuxWebKitBackend` instance.
@@ -1419,6 +1561,17 @@ export fn createLinuxBackend(config: HuskConfig, callbacks: HuskBackendCallbacks
             webView,
             0.toI32()
         )
+
+        let deleteClosure = g_cclosure_new(_onDeleteEvent, Ptr.zero(), Ptr.zero())
+
+        if !deleteClosure.isNull() {
+            let _ = g_signal_connect_closure(
+                win,
+                "delete-event".asCStr(),
+                deleteClosure,
+                0.toI32()
+            )
+        }
 
         let _ = g_signal_connect_data(
             win,

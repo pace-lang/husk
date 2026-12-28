@@ -1,6 +1,7 @@
 @cfg(os = "linux")
 @link("pkg-config:webkit2gtk-4.1")
 @link("pkg-config:gtk+-3.0")
+@link("pkg-config:ayatana-appindicator3-0.1")
 export extern "C" {
     fn g_set_prgname(prgname: CStr) -> Unit
     fn g_set_application_name(applicationName: CStr) -> Unit
@@ -176,6 +177,15 @@ export extern "C" {
     fn webkit_user_script_unref(script: Ptr) -> Unit
     fn webkit_javascript_result_get_js_value(jsResult: Ptr) -> Ptr
     fn jsc_value_to_string(value: Ptr) -> CStr
+    fn gtk_menu_new() -> Ptr
+    fn gtk_menu_item_new_with_label(label: CStr) -> Ptr
+    fn gtk_separator_menu_item_new() -> Ptr
+    fn gtk_menu_shell_append(menuShell: Ptr, child: Ptr) -> Unit
+    fn app_indicator_new(id: CStr, iconName: CStr, category: c_int) -> Ptr
+    fn app_indicator_set_status(indicator: Ptr, status: c_int) -> Unit
+    fn app_indicator_set_icon_full(indicator: Ptr, iconName: CStr, iconDesc: CStr) -> Unit
+    fn app_indicator_set_title(indicator: Ptr, title: CStr) -> Unit
+    fn app_indicator_set_menu(indicator: Ptr, menu: Ptr) -> Unit
 }
 // GTK3 Window & Main Loop
 // GLib / GObject Signals, Memory & Idle Dispatch
