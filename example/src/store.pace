@@ -28,9 +28,11 @@ fn _historyRowToJson(row: Row) -> JsonValue {
 
 export class PacemanStore {
     var db: Database
+    var ftsEnabled: bool
 
     fn init(db: Database) {
         self.db = db
+        self.ftsEnabled = false
     }
 
     static fn open(path: string = "paceman.db") -> Result<PacemanStore, string> {
@@ -53,7 +55,7 @@ export class PacemanStore {
     }
 
     fn migrate() -> Result<Unit, string> {
-        return self.db.transaction(() -> Result<Unit, string> => {
+        self.db.transaction(() -> Result<Unit, string> => {
             self.db.execute(
                 "                CREATE TABLE IF NOT EXISTS collections (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    name TEXT NOT NULL,\n                    created_at INTEGER NOT NULL\n                )\n                "
             )?
@@ -79,8 +81,32 @@ export class PacemanStore {
                 "                CREATE TABLE IF NOT EXISTS proxy_events (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    listener_id INTEGER NOT NULL,\n                    protocol TEXT NOT NULL,\n                    method TEXT NOT NULL,\n                    path TEXT NOT NULL,\n                    target TEXT NOT NULL,\n                    status INTEGER NOT NULL,\n                    duration_ms INTEGER NOT NULL,\n                    size_bytes INTEGER NOT NULL,\n                    req_headers_json TEXT NOT NULL,\n                    req_body TEXT NOT NULL,\n                    res_headers_json TEXT NOT NULL,\n                    res_body TEXT NOT NULL,\n                    hex_preview TEXT NOT NULL,\n                    error_msg TEXT NOT NULL,\n                    created_at INTEGER NOT NULL\n                )\n                "
             )?
 
+            self.db.execute(
+                "                CREATE TABLE IF NOT EXISTS ws_frames (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    event_id INTEGER NOT NULL,\n                    direction TEXT NOT NULL,\n                    opcode INTEGER NOT NULL,\n                    payload TEXT NOT NULL,\n                    hex_preview TEXT NOT NULL,\n                    size_bytes INTEGER NOT NULL,\n                    created_at INTEGER NOT NULL\n                )\n                "
+            )?
+
             return ok()
-        })
+        })?
+
+        // Optional FTS5 full-text index for fast search across 10k+ captured events
+        match self.db.execute(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS proxy_events_fts USING fts5(method, path, target, req_body, res_body, content='proxy_events', content_rowid='id')"
+        ) {
+            ok(_) => {
+                let _ = self.db.execute(
+                    "CREATE TRIGGER IF NOT EXISTS proxy_events_ai AFTER INSERT ON proxy_events BEGIN INSERT INTO proxy_events_fts(rowid, method, path, target, req_body, res_body) VALUES (new.id, new.method, new.path, new.target, new.req_body, new.res_body); END"
+                )
+                let _ = self.db.execute(
+                    "CREATE TRIGGER IF NOT EXISTS proxy_events_ad AFTER DELETE ON proxy_events BEGIN INSERT INTO proxy_events_fts(proxy_events_fts, rowid, method, path, target, req_body, res_body) VALUES ('delete', old.id, old.method, old.path, old.target, old.req_body, old.res_body); END"
+                )
+                self.ftsEnabled = true
+            }
+            error(_) => {
+                self.ftsEnabled = false
+            }
+        }
+
+        return ok()
     }
 
     fn seedIfEmpty() -> Result<Unit, string> {
@@ -823,9 +849,84 @@ export class PacemanStore {
         var items: List<JsonValue> = []
         let cleanProto = protocol.trim().toLower()
         let cleanFilter = filterText.trim()
+        let hasProto = !cleanProto.isEmpty && cleanProto != "all"
+
+        // Use FTS5 MATCH when enabled and filterText is provided
+        if self.ftsEnabled && !cleanFilter.isEmpty {
+            let safeTerm = cleanFilter.replace("\"", "\"\"")
+            let ftsQuery = "\"${safeTerm}\"*"
+            var ftsOk = false
+
+            if hasProto {
+                match self.db.eachParams(
+                    "SELECT id, listener_id, protocol, method, path, target, status, duration_ms, size_bytes, error_msg, created_at FROM proxy_events WHERE protocol = ? AND id IN (SELECT rowid FROM proxy_events_fts WHERE proxy_events_fts MATCH ?) ORDER BY id DESC LIMIT ?",
+                    [
+                        SqlValue.Text(val: cleanProto),
+                        SqlValue.Text(val: ftsQuery),
+                        SqlValue.Int(val: limit)
+                    ],
+                    (row: Row) -> Unit => {
+                        items.push(JsonValue.ofObject({
+                            "id": JsonValue.ofInt(row.int(0)),
+                            "listenerId": JsonValue.ofInt(row.int(1)),
+                            "protocol": JsonValue.ofString(row.text(2)),
+                            "method": JsonValue.ofString(row.text(3)),
+                            "path": JsonValue.ofString(row.text(4)),
+                            "target": JsonValue.ofString(row.text(5)),
+                            "status": JsonValue.ofInt(row.int(6)),
+                            "durationMs": JsonValue.ofInt(row.int(7)),
+                            "sizeBytes": JsonValue.ofInt(row.int(8)),
+                            "error": JsonValue.ofString(row.text(9)),
+                            "createdAt": JsonValue.ofInt(row.int(10))
+                        }))
+                    }
+                ) {
+                    ok(_) => {
+                        ftsOk = true
+                    }
+                    error(_) => {
+                        items = []
+                        ftsOk = false
+                    }
+                }
+            } else {
+                match self.db.eachParams(
+                    "SELECT id, listener_id, protocol, method, path, target, status, duration_ms, size_bytes, error_msg, created_at FROM proxy_events WHERE id IN (SELECT rowid FROM proxy_events_fts WHERE proxy_events_fts MATCH ?) ORDER BY id DESC LIMIT ?",
+                    [SqlValue.Text(val: ftsQuery), SqlValue.Int(val: limit)],
+                    (row: Row) -> Unit => {
+                        items.push(JsonValue.ofObject({
+                            "id": JsonValue.ofInt(row.int(0)),
+                            "listenerId": JsonValue.ofInt(row.int(1)),
+                            "protocol": JsonValue.ofString(row.text(2)),
+                            "method": JsonValue.ofString(row.text(3)),
+                            "path": JsonValue.ofString(row.text(4)),
+                            "target": JsonValue.ofString(row.text(5)),
+                            "status": JsonValue.ofInt(row.int(6)),
+                            "durationMs": JsonValue.ofInt(row.int(7)),
+                            "sizeBytes": JsonValue.ofInt(row.int(8)),
+                            "error": JsonValue.ofString(row.text(9)),
+                            "createdAt": JsonValue.ofInt(row.int(10))
+                        }))
+                    }
+                ) {
+                    ok(_) => {
+                        ftsOk = true
+                    }
+                    error(_) => {
+                        items = []
+                        ftsOk = false
+                    }
+                }
+            }
+
+            if ftsOk {
+                return ok(items)
+            }
+        }
+
         let pattern = "%${cleanFilter}%"
 
-        if !cleanProto.isEmpty && cleanProto != "all" && !cleanFilter.isEmpty {
+        if hasProto && !cleanFilter.isEmpty {
             self.db.eachParams(
                 "SELECT id, listener_id, protocol, method, path, target, status, duration_ms, size_bytes, error_msg, created_at FROM proxy_events WHERE protocol = ? AND (path LIKE ? OR method LIKE ? OR req_body LIKE ? OR res_body LIKE ? OR target LIKE ?) ORDER BY id DESC LIMIT ?",
                 [
@@ -963,7 +1064,56 @@ export class PacemanStore {
         return ok(found)
     }
 
+    fn recordWsFrame(
+        eventId: int,
+        direction: string,
+        opcode: int,
+        payload: string,
+        hexPreview: string
+    ) -> Result<int, string> {
+        let now = time.now()
+
+        let _ = self.db.executeParams(
+            "INSERT INTO ws_frames (event_id, direction, opcode, payload, hex_preview, size_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [
+                SqlValue.Int(val: eventId),
+                SqlValue.Text(val: direction),
+                SqlValue.Int(val: opcode),
+                SqlValue.Text(val: payload),
+                SqlValue.Text(val: hexPreview),
+                SqlValue.Int(val: payload.byteLen),
+                SqlValue.Int(val: now)
+            ]
+        )?
+
+        return ok(self.db.lastInsertRowId())
+    }
+
+    fn listWsFrames(eventId: int, limit: int = 200) -> Result<List<JsonValue>, string> {
+        var items: List<JsonValue> = []
+
+        self.db.eachParams(
+            "SELECT id, event_id, direction, opcode, payload, hex_preview, size_bytes, created_at FROM ws_frames WHERE event_id = ? ORDER BY id DESC LIMIT ?",
+            [SqlValue.Int(val: eventId), SqlValue.Int(val: limit)],
+            (row: Row) -> Unit => {
+                items.push(JsonValue.ofObject({
+                    "id": JsonValue.ofInt(row.int(0)),
+                    "eventId": JsonValue.ofInt(row.int(1)),
+                    "direction": JsonValue.ofString(row.text(2)),
+                    "opcode": JsonValue.ofInt(row.int(3)),
+                    "payload": JsonValue.ofString(row.text(4)),
+                    "hexPreview": JsonValue.ofString(row.text(5)),
+                    "sizeBytes": JsonValue.ofInt(row.int(6)),
+                    "createdAt": JsonValue.ofInt(row.int(7))
+                }))
+            }
+        )?
+
+        return ok(items)
+    }
+
     fn clearProxyEvents() -> Result<Unit, string> {
+        let _ = self.db.execute("DELETE FROM ws_frames")
         self.db.execute("DELETE FROM proxy_events")?
         return ok()
     }

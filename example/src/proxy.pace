@@ -4,8 +4,9 @@ import paceman.store { PacemanStore }
 import std.http as http
 import std.json as json
 import std.json { JsonValue }
-import std.net { TcpListener, TcpStream }
+import std.net { TcpListener, TcpStream, UdpSocket }
 import std.time as time
+import std.ws { WebSocket, WsMessage, wsAcceptKey }
 
 let _HEX_CHARS = "0123456789ABCDEF"
 
@@ -272,19 +273,39 @@ export class ProxyChaos {
     }
 }
 
+class _WsTunnelPair {
+    var clientWs: WebSocket
+    var upstreamWs: WebSocket
+    var active: bool
+
+    fn init(clientWs: WebSocket, upstreamWs: WebSocket) {
+        self.clientWs = clientWs
+        self.upstreamWs = upstreamWs
+        self.active = true
+    }
+}
+
 class _ProxySharedState {
     var running: Map<int, bool>
     var chaos: Map<int, ProxyChaos>
     var seq: Map<int, int>
+    var wsTunnels: Map<int, _WsTunnelPair>
+    var batchQueue: List<string>
+    var batchActive: bool
     var dbPath: string
-    var onEvent: ((string) -> Unit)?
+    var onBatch: ((string) -> Unit)?
+    var onWsFrame: ((string) -> Unit)?
 
     fn init() {
         self.running = {}
         self.chaos = {}
         self.seq = {}
+        self.wsTunnels = {}
+        self.batchQueue = []
+        self.batchActive = false
         self.dbPath = "paceman.db"
-        self.onEvent = null
+        self.onBatch = null
+        self.onWsFrame = null
     }
 }
 
@@ -317,12 +338,6 @@ fn _emitSummary(
     sizeBytes: int,
     errorMsg: string
 ) -> Unit {
-    let cb = _state.onEvent
-
-    if cb == null {
-        return
-    }
-
     let payload = json.encode(JsonValue.ofObject({
         "id": JsonValue.ofInt(id),
         "listenerId": JsonValue.ofInt(listenerId),
@@ -337,8 +352,87 @@ fn _emitSummary(
         "createdAt": JsonValue.ofInt(time.now())
     }))
 
+    _state.batchQueue.push(payload)
+}
+
+fn _emitWsFrame(
+    id: int,
+    eventId: int,
+    direction: string,
+    opcode: int,
+    payload: string,
+    hexPreview: string
+) -> Unit {
+    let cb = _state.onWsFrame
+
+    if cb == null {
+        return
+    }
+
+    let msg = json.encode(JsonValue.ofObject({
+        "id": JsonValue.ofInt(id),
+        "eventId": JsonValue.ofInt(eventId),
+        "direction": JsonValue.ofString(direction),
+        "opcode": JsonValue.ofInt(opcode),
+        "payload": JsonValue.ofString(payload),
+        "hexPreview": JsonValue.ofString(hexPreview),
+        "sizeBytes": JsonValue.ofInt(payload.byteLen),
+        "createdAt": JsonValue.ofInt(time.now())
+    }))
+
     let handler = cb!
-    handler(payload)
+    handler(msg)
+}
+
+fn _findHeaderIgnoreCase(headers: Map<string, string>, name: string) -> string {
+    let target = name.toLower()
+
+    for k in headers.keys() {
+        if k.toLower() == target {
+            return headers.get(k) ?? ""
+        }
+    }
+
+    return ""
+}
+
+fn _recordAndEmitWsFrame(
+    store: PacemanStore?,
+    eventId: int,
+    direction: string,
+    opcode: int,
+    payload: string
+) -> Unit {
+    let hex = formatHexPreview(payload, 128)
+    var frameId = 0
+
+    if store != null && eventId > 0 {
+        frameId = store!.recordWsFrame(eventId, direction, opcode, payload, hex) catch => 0
+    }
+
+    _emitWsFrame(frameId, eventId, direction, opcode, payload, hex)
+}
+
+actor BatchFlusherActor {
+    var active: bool = true
+
+    fn loop() -> Unit {
+        while _state.batchActive {
+            time.sleep(16)
+
+            if _state.batchQueue.len > 0 {
+                let pending = _state.batchQueue
+                _state.batchQueue = []
+                let cb = _state.onBatch
+
+                if cb != null {
+                    let batchJson = "[${pending.join(",")}]"
+                    let handler = cb!
+                    handler(batchJson)
+                }
+            }
+        }
+    }
 }
 
 fn _recordEvent(
@@ -417,6 +511,170 @@ fn _handleHttpConn(
 
     let reqHeadersJson = json.encode(req.headers)
     let fullUrl = "${targetBase}${req.path}"
+    let upgradeHdr = _findHeaderIgnoreCase(req.headers, "upgrade").toLower()
+
+    if upgradeHdr == "websocket" {
+        let wsKey = _findHeaderIgnoreCase(req.headers, "sec-websocket-key").trim()
+
+        if wsKey.isEmpty {
+            _writeHttpResponse(conn, 400, "Bad Request", {}, "Missing Sec-WebSocket-Key")
+            conn.close()
+            return
+        }
+
+        let upstreamUrl = "ws://${targetHost}:${targetPort}${req.path}"
+        let upstreamWs = match WebSocket.connect(upstreamUrl, {}, 5000) {
+            ok(ws) => ws
+            error(errMsg) => {
+                _writeHttpResponse(conn, 502, "Bad Gateway", {}, errMsg)
+                let dur = time.elapsed(startMs)
+                let eventId = _recordEvent(
+                    store,
+                    listenerId,
+                    "ws",
+                    "WS",
+                    req.path,
+                    "ws://${targetHost}:${targetPort}",
+                    502,
+                    dur,
+                    0,
+                    reqHeadersJson,
+                    "",
+                    "{}",
+                    "",
+                    "",
+                    errMsg
+                )
+                _emitSummary(
+                    eventId,
+                    listenerId,
+                    "ws",
+                    "WS",
+                    req.path,
+                    "ws://${targetHost}:${targetPort}",
+                    502,
+                    dur,
+                    0,
+                    errMsg
+                )
+                conn.close()
+                return
+            }
+        }
+
+        let acceptVal = wsAcceptKey(wsKey)
+        let handshake = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${acceptVal}\r\n\r\n"
+        let _ = conn.sendAll(handshake)
+
+        let clientWs = WebSocket(conn, null, false, "")
+        let eventId = _recordEvent(
+            store,
+            listenerId,
+            "ws",
+            "WS",
+            req.path,
+            "ws://${targetHost}:${targetPort}",
+            101,
+            time.elapsed(startMs),
+            0,
+            reqHeadersJson,
+            "",
+            "{}",
+            "",
+            "",
+            ""
+        )
+
+        _emitSummary(
+            eventId,
+            listenerId,
+            "ws",
+            "WS",
+            req.path,
+            "ws://${targetHost}:${targetPort}",
+            101,
+            time.elapsed(startMs),
+            0,
+            ""
+        )
+
+        let pair = _WsTunnelPair(clientWs, upstreamWs)
+
+        if eventId > 0 {
+            _state.wsTunnels[eventId] = pair
+        }
+
+        while pair.active && (_state.running.get(listenerId) ?? false) {
+            var progressed = false
+
+            match clientWs.recvFrame(80) {
+                ok(msg) => {
+                    progressed = true
+                    if msg.isClose() {
+                        _recordAndEmitWsFrame(store, eventId, "c2s", msg.opcode, msg.text)
+                        let _ = upstreamWs.close()
+                        pair.active = false
+                    } else {
+                        let cChaos = _getChaos(listenerId)
+                        if cChaos.delayMs > 0 {
+                            time.sleep(cChaos.delayMs)
+                        }
+                        if !_shouldDrop(listenerId, cChaos.dropRatePct) {
+                            if msg.isBinary() {
+                                let _ = upstreamWs.sendBinary(msg.text)
+                            } else {
+                                if msg.isText() {
+                                    let _ = upstreamWs.send(msg.text)
+                                }
+                            }
+                            _recordAndEmitWsFrame(store, eventId, "c2s", msg.opcode, msg.text)
+                        }
+                    }
+                }
+                error(_) => {
+                }
+            }
+
+            if !pair.active {
+                break
+            }
+
+            match upstreamWs.recvFrame(80) {
+                ok(msg) => {
+                    progressed = true
+                    if msg.isClose() {
+                        _recordAndEmitWsFrame(store, eventId, "s2c", msg.opcode, msg.text)
+                        let _ = clientWs.close()
+                        pair.active = false
+                    } else {
+                        if msg.isBinary() {
+                            let _ = clientWs.sendBinary(msg.text)
+                        } else {
+                            if msg.isText() {
+                                let _ = clientWs.send(msg.text)
+                            }
+                        }
+                        _recordAndEmitWsFrame(store, eventId, "s2c", msg.opcode, msg.text)
+                    }
+                }
+                error(_) => {
+                }
+            }
+
+            if !progressed {
+                time.sleep(5)
+            }
+        }
+
+        if eventId > 0 {
+            let _ = _state.wsTunnels.remove(eventId)
+        }
+
+        clientWs.close()
+        upstreamWs.close()
+        return
+    }
+
     let dropped = _shouldDrop(listenerId, chaos.dropRatePct)
 
     if dropped {
@@ -736,6 +994,155 @@ actor ProxyListenerActor {
         dbPath: string
     ) -> Unit {
         self.listenerId = listenerId
+        let proto = protocol.trim().toLower()
+
+        let storeOpt: PacemanStore? = match PacemanStore.open(dbPath) {
+            ok(s) => s
+            error(_) => null
+        }
+
+        if proto == "udp" {
+            let sock = match UdpSocket.bind("127.0.0.1", listenPort) {
+                ok(s) => s
+                error(err) => {
+                    _state.running[listenerId] = false
+                    _emitSummary(
+                        0,
+                        listenerId,
+                        "udp",
+                        "ERR",
+                        "udp :${listenPort}",
+                        "${targetHost}:${targetPort}",
+                        0,
+                        0,
+                        0,
+                        err
+                    )
+                    if storeOpt != null {
+                        storeOpt!.close()
+                    }
+                    return
+                }
+            }
+
+            let targetLabel = "${targetHost}:${targetPort}"
+
+            while _state.running.get(listenerId) ?? false {
+                match sock.recvFrom(16384, 250) {
+                    ok(pkt) => {
+                        let startMs = time.monotonicMs()
+                        let chaos = _getChaos(listenerId)
+
+                        if chaos.delayMs > 0 {
+                            time.sleep(chaos.delayMs)
+                        }
+
+                        let dropped = _shouldDrop(listenerId, chaos.dropRatePct)
+
+                        if dropped {
+                            let dur = time.elapsed(startMs)
+                            let errMsg = "UDP packet dropped by chaos rule (${chaos.dropRatePct}%)"
+                            let hex = formatHexPreview(pkt.data)
+                            let eventId = _recordEvent(
+                                storeOpt,
+                                listenerId,
+                                "udp",
+                                "UDP",
+                                "${pkt.host}:${pkt.port} -> ${targetLabel}",
+                                targetLabel,
+                                0,
+                                dur,
+                                pkt.data.byteLen,
+                                "{}",
+                                pkt.data,
+                                "{}",
+                                "",
+                                hex,
+                                errMsg
+                            )
+                            _emitSummary(
+                                eventId,
+                                listenerId,
+                                "udp",
+                                "UDP",
+                                "${pkt.host}:${pkt.port} -> ${targetLabel}",
+                                targetLabel,
+                                0,
+                                dur,
+                                pkt.data.byteLen,
+                                errMsg
+                            )
+                        } else {
+                            var replyData = ""
+                            match UdpSocket.bind("0.0.0.0", 0) {
+                                ok(upSock) => {
+                                    let _ = upSock.sendTo(pkt.data, targetHost, targetPort)
+                                    match upSock.recvFrom(16384, 400) {
+                                        ok(rPkt) => {
+                                            replyData = rPkt.data
+                                            let _ = sock.sendTo(replyData, pkt.host, pkt.port)
+                                        }
+                                        error(_) => {
+                                        }
+                                    }
+                                    upSock.close()
+                                }
+                                error(_) => {
+                                }
+                            }
+                            let dur = time.elapsed(startMs)
+                            let totalBytes = pkt.data.byteLen + replyData.byteLen
+                            let hex = formatHexPreview(
+                                if !replyData.isEmpty {
+                                    replyData
+                                } else {
+                                    pkt.data
+                                }
+                            )
+                            let eventId = _recordEvent(
+                                storeOpt,
+                                listenerId,
+                                "udp",
+                                "UDP",
+                                "${pkt.host}:${pkt.port} -> ${targetLabel}",
+                                targetLabel,
+                                200,
+                                dur,
+                                totalBytes,
+                                "{}",
+                                pkt.data,
+                                "{}",
+                                replyData,
+                                hex,
+                                ""
+                            )
+                            _emitSummary(
+                                eventId,
+                                listenerId,
+                                "udp",
+                                "UDP",
+                                "${pkt.host}:${pkt.port} -> ${targetLabel}",
+                                targetLabel,
+                                200,
+                                dur,
+                                totalBytes,
+                                ""
+                            )
+                        }
+                    }
+                    error(_) => {
+                    }
+                }
+            }
+
+            sock.close()
+
+            if storeOpt != null {
+                storeOpt!.close()
+            }
+
+            return
+        }
 
         let listener = match TcpListener.bind("127.0.0.1", listenPort, 128, true) {
             ok(l) => l
@@ -744,7 +1151,7 @@ actor ProxyListenerActor {
                 _emitSummary(
                     0,
                     listenerId,
-                    protocol,
+                    proto,
                     "ERR",
                     "bind :${listenPort}",
                     "${targetHost}:${targetPort}",
@@ -753,17 +1160,14 @@ actor ProxyListenerActor {
                     0,
                     err
                 )
+                if storeOpt != null {
+                    storeOpt!.close()
+                }
                 return
             }
         }
 
-        let storeOpt: PacemanStore? = match PacemanStore.open(dbPath) {
-            ok(s) => s
-            error(_) => null
-        }
-
         let client = http.HttpClient(http.HttpClientConfig(keepAlive: false))
-        let proto = protocol.trim().toLower()
 
         while _state.running.get(listenerId) ?? false {
             match listener.accept(250) {
@@ -787,14 +1191,65 @@ actor ProxyListenerActor {
     }
 }
 
-/// Manages active local proxy listeners and chaos rules.
+/// Manages active local proxy listeners, WS frame injection, 16 ms batching, and chaos rules.
 export class ProxyManager {
     var _actors: Map<int, ProxyListenerActor>
+    var _flusher: BatchFlusherActor
 
-    fn init(dbPath: string, onEvent: (string) -> Unit) {
+    fn init(dbPath: string, onBatch: (string) -> Unit, onWsFrame: (string) -> Unit) {
         self._actors = {}
+        self._flusher = BatchFlusherActor()
         _state.dbPath = dbPath
-        _state.onEvent = onEvent
+        _state.onBatch = onBatch
+        _state.onWsFrame = onWsFrame
+        _state.batchActive = true
+        self._flusher.loop()
+    }
+
+    fn injectWsFrame(eventId: int, direction: string, payload: string, isBinary: bool = false) -> Result<Unit, string> {
+        let pairOpt = _state.wsTunnels.get(eventId)
+
+        if pairOpt == null || !pairOpt!.active {
+            return error("WebSocket tunnel is not currently active")
+        }
+
+        let pair = pairOpt!
+        let opcode = if isBinary {
+            2
+        } else {
+            1
+        }
+
+        let targetWs = if direction == "s2c" {
+            pair.clientWs
+        } else {
+            pair.upstreamWs
+        }
+
+        if isBinary {
+            targetWs.sendBinary(payload)?
+        } else {
+            targetWs.send(payload)?
+        }
+
+        let dirLabel = if direction == "s2c" {
+            "inject_s2c"
+        } else {
+            "inject_c2s"
+        }
+
+        let storeOpt: PacemanStore? = match PacemanStore.open(_state.dbPath) {
+            ok(s) => s
+            error(_) => null
+        }
+
+        _recordAndEmitWsFrame(storeOpt, eventId, dirLabel, opcode, payload)
+
+        if storeOpt != null {
+            storeOpt!.close()
+        }
+
+        return ok()
     }
 
     fn startListener(
@@ -857,6 +1312,8 @@ export class ProxyManager {
     }
 
     fn stopAll() -> Unit {
+        _state.batchActive = false
+
         for k in _state.running.keys() {
             _state.running[k] = false
         }

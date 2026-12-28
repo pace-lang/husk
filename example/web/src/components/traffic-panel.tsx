@@ -15,10 +15,12 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import {
   invokeHusk,
+  subscribeHuskEvent,
   type HttpSendResponse,
   type ProxyEventDetail,
   type ProxyEventSummary,
   type ProxyListenerItem,
+  type WsFrameItem,
 } from "@/lib/husk"
 
 const METHOD_BADGE: Record<string, string> = {
@@ -27,7 +29,9 @@ const METHOD_BADGE: Record<string, string> = {
   PUT: "text-sky-400",
   PATCH: "text-violet-400",
   DELETE: "text-rose-400",
+  WS: "text-fuchsia-400",
   TCP: "text-cyan-400",
+  UDP: "text-teal-400",
   ERR: "text-rose-500",
 }
 
@@ -91,17 +95,32 @@ export function TrafficPanel({
   onGoToRules: () => void
 }) {
   const [filterText, setFilterText] = useState("")
-  const [protocol, setProtocol] = useState<"all" | "http" | "tcp">("all")
+  const [protocol, setProtocol] = useState<
+    "all" | "http" | "ws" | "tcp" | "udp"
+  >("all")
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [detail, setDetail] = useState<ProxyEventDetail | null>(null)
   const [loadingDetail, setLoadingDetail] = useState(false)
   const [detailTab, setDetailTab] = useState<
-    "request" | "response" | "hex" | "diff"
+    "request" | "response" | "ws" | "hex" | "diff"
   >("response")
+  const [wsFrames, setWsFrames] = useState<WsFrameItem[]>([])
+  const [injectDir, setInjectDir] = useState<"c2s" | "s2c">("c2s")
+  const [injectPayload, setInjectPayload] = useState("")
+  const [isInjecting, setIsInjecting] = useState(false)
   const [replayBody, setReplayBody] = useState("")
   const [replayRes, setReplayRes] = useState<HttpSendResponse | null>(null)
   const [isReplaying, setIsReplaying] = useState(false)
   const [errorMsg, setErrorMsg] = useState("")
+
+  useEffect(() => {
+    if (!ipcConnected || !selectedId) return
+    return subscribeHuskEvent("proxy:wsFrame", (payload) => {
+      const f = payload as WsFrameItem
+      if (!f || f.eventId !== selectedId) return
+      setWsFrames((prev) => [f, ...prev].slice(0, 300))
+    })
+  }, [ipcConnected, selectedId])
 
   const loadDetail = useCallback(
     async (id: number) => {
@@ -109,12 +128,24 @@ export function TrafficPanel({
       setSelectedId(id)
       setLoadingDetail(true)
       setReplayRes(null)
+      setWsFrames([])
       setErrorMsg("")
       try {
         const res = await invokeHusk<ProxyEventDetail>("proxy_getEvent", { id })
         setDetail(res)
         setReplayBody(res.requestBody ?? "")
-        setDetailTab(res.protocol === "tcp" ? "hex" : "response")
+        if (res.protocol === "ws") {
+          setDetailTab("ws")
+          const frames = await invokeHusk<WsFrameItem[]>("proxy_listWsFrames", {
+            eventId: id,
+            limit: 200,
+          })
+          setWsFrames(frames ?? [])
+        } else if (res.protocol === "tcp" || res.protocol === "udp") {
+          setDetailTab("hex")
+        } else {
+          setDetailTab("response")
+        }
       } catch (e) {
         setErrorMsg(e instanceof Error ? e.message : String(e))
       } finally {
@@ -123,6 +154,25 @@ export function TrafficPanel({
     },
     [ipcConnected],
   )
+
+  const handleInjectFrame = useCallback(async () => {
+    if (!detail || detail.protocol !== "ws" || !injectPayload) return
+    setIsInjecting(true)
+    setErrorMsg("")
+    try {
+      await invokeHusk("proxy_wsInject", {
+        eventId: detail.id,
+        direction: injectDir,
+        payload: injectPayload,
+        isBinary: false,
+      })
+      setInjectPayload("")
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : String(e))
+    } finally {
+      setIsInjecting(false)
+    }
+  }, [detail, injectDir, injectPayload])
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -215,7 +265,7 @@ export function TrafficPanel({
           />
         </div>
         <div className="flex items-center gap-0.5 rounded-md border bg-background p-0.5">
-          {(["all", "http", "tcp"] as const).map((p) => (
+          {(["all", "http", "ws", "tcp", "udp"] as const).map((p) => (
             <button
               key={p}
               type="button"
@@ -400,6 +450,9 @@ export function TrafficPanel({
                   [
                     { id: "response", label: "Response" },
                     { id: "request", label: "Request & Replay" },
+                    ...(detail.protocol === "ws"
+                      ? [{ id: "ws" as const, label: `WS Frames (${wsFrames.length})` }]
+                      : []),
                     { id: "hex", label: "Hex Preview" },
                     { id: "diff", label: "Replay Diff" },
                   ] as const
@@ -467,6 +520,92 @@ export function TrafficPanel({
                         placeholder="(empty body)"
                       />
                     </div>
+                  </div>
+                )}
+
+                {detailTab === "ws" && (
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={injectDir}
+                        onChange={(e) =>
+                          setInjectDir(e.target.value as "c2s" | "s2c")
+                        }
+                        className="h-7 rounded-md border bg-background px-2 font-sans text-[11px] text-foreground"
+                      >
+                        <option value="c2s">To Server (C→S)</option>
+                        <option value="s2c">To Client (S→C)</option>
+                      </select>
+                      <Input
+                        value={injectPayload}
+                        onChange={(e) => setInjectPayload(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void handleInjectFrame()
+                        }}
+                        placeholder="Inject WebSocket text frame..."
+                        className="h-7 flex-1 font-mono text-[11px]"
+                      />
+                      <Button
+                        size="sm"
+                        className="h-7 text-xs"
+                        disabled={isInjecting || !injectPayload}
+                        onClick={() => void handleInjectFrame()}
+                      >
+                        Send Frame
+                      </Button>
+                    </div>
+
+                    {wsFrames.length === 0 ? (
+                      <p className="font-sans text-xs text-muted-foreground">
+                        No WebSocket frames captured yet for this tunnel.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {wsFrames.map((f) => {
+                          const isOut =
+                            f.direction === "c2s" ||
+                            f.direction === "inject_c2s"
+                          const isInjected = f.direction.startsWith("inject_")
+                          return (
+                            <div
+                              key={`${f.id}-${f.createdAt}`}
+                              className="rounded border bg-background p-2"
+                            >
+                              <div className="mb-1 flex items-center justify-between font-sans text-[10px]">
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`font-semibold ${isOut ? "text-amber-400" : "text-emerald-400"}`}
+                                  >
+                                    {isOut ? "→ C2S" : "← S2C"}
+                                  </span>
+                                  {isInjected && (
+                                    <span className="rounded bg-fuchsia-500/20 px-1 text-[9px] text-fuchsia-300">
+                                      INJECTED
+                                    </span>
+                                  )}
+                                  <span className="text-muted-foreground">
+                                    {f.opcode === 2
+                                      ? "BINARY"
+                                      : f.opcode === 8
+                                        ? "CLOSE"
+                                        : "TEXT"}
+                                  </span>
+                                </div>
+                                <span className="text-muted-foreground">
+                                  {formatBytes(f.sizeBytes)} ·{" "}
+                                  {formatTime(f.createdAt)}
+                                </span>
+                              </div>
+                              <pre className="whitespace-pre-wrap break-all text-[11px]">
+                                {f.opcode === 2
+                                  ? f.hexPreview
+                                  : f.payload || "(empty)"}
+                              </pre>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
 

@@ -63,7 +63,18 @@ export interface HttpSendResponse {
   error: string
 }
 
-export type ProxyProtocol = "http" | "tcp"
+export type ProxyProtocol = "http" | "ws" | "tcp" | "udp"
+
+export interface WsFrameItem {
+  id: number
+  eventId: number
+  direction: "c2s" | "s2c" | "inject_c2s" | "inject_s2c"
+  opcode: number
+  payload: string
+  hexPreview: string
+  sizeBytes: number
+  createdAt: number
+}
 
 export interface ProxyListenerItem {
   id: number

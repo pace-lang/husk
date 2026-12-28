@@ -104,8 +104,10 @@ export function RulesPanel({
             onChange={(e) => setProtocol(e.target.value as ProxyProtocol)}
             className="h-8 rounded-md border bg-background px-2 text-xs text-foreground"
           >
-            <option value="http">HTTP</option>
+            <option value="http">HTTP / WS</option>
+            <option value="ws">WebSocket</option>
             <option value="tcp">TCP (Hex)</option>
+            <option value="udp">UDP (Hex)</option>
           </select>
           <Input
             value={listenPort}

@@ -512,8 +512,8 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker, proxy: Pr
             return error("Target port must be between 1 and 65535")
         }
 
-        let safeProto = if protocol == "tcp" {
-            "tcp"
+        let safeProto = if protocol == "tcp" || protocol == "udp" || protocol == "ws" {
+            protocol
         } else {
             "http"
         }
@@ -620,6 +620,29 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker, proxy: Pr
         let _ = store.clearProxyEvents()
     })
 
+    let _ = p.bindJson("proxy_listWsFrames", (params: JsonValue) -> Result<JsonValue, string> => {
+        let obj = _asObj(params)
+        let eventId = _jsonIntField(obj, "eventId", 0)
+        let limit = _jsonIntField(obj, "limit", 200)
+        let frames = store.listWsFrames(eventId, limit)?
+        return ok(JsonValue.ofArray(frames))
+    })
+
+    let _ = p.bindJson("proxy_wsInject", (params: JsonValue) -> Result<JsonValue, string> => {
+        let obj = _asObj(params)
+        let eventId = _jsonIntField(obj, "eventId", 0)
+        let direction = _jsonStrField(obj, "direction", "c2s")
+        let payload = _jsonStrField(obj, "payload", "")
+        let isBinaryVal = obj.get("isBinary")
+        let isBinary = if isBinaryVal != null {
+            isBinaryVal!.asBool() ?? false
+        } else {
+            false
+        }
+        proxy.injectWsFrame(eventId, direction, payload, isBinary)?
+        return ok(JsonValue.ofObject({"sent": JsonValue.ofBool(true)}))
+    })
+
     let _ = p.bindAsync("proxy_replay", (paramsJson: string, reply: HuskReply) -> Unit => {
         worker.send(paramsJson, reply)
     })
@@ -664,11 +687,19 @@ fn main() {
             worker.setDbPath(dbPath)
             match Husk.create(manifest.window) {
                 ok(p) => {
-                    let proxy = ProxyManager(dbPath, (payloadJson: string) -> Unit => {
-                        p.dispatch(() -> Unit => {
-                            let _ = p.emit("proxy:event", payloadJson)
-                        })
-                    })
+                    let proxy = ProxyManager(
+                        dbPath,
+                        (batchJson: string) -> Unit => {
+                            p.dispatch(() -> Unit => {
+                                let _ = p.emit("proxy:batch", batchJson)
+                            })
+                        },
+                        (frameJson: string) -> Unit => {
+                            p.dispatch(() -> Unit => {
+                                let _ = p.emit("proxy:wsFrame", frameJson)
+                            })
+                        }
+                    )
                     _registerBindings(p, store, worker, proxy)
                     let _ = p.onClose(() -> Unit => {
                         proxy.stopAll()

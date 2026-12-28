@@ -268,10 +268,12 @@ function PacemanApp() {
     if (!ipcConnected) return
     void refreshListeners()
     void refreshProxyEvents()
-    return subscribeHuskEvent("proxy:event", (payload) => {
-      const ev = payload as ProxyEventSummary
-      if (!ev || typeof ev !== "object") return
-      setProxyEvents((prev) => [ev, ...prev].slice(0, 500))
+    return subscribeHuskEvent("proxy:batch", (payload) => {
+      const batch = Array.isArray(payload)
+        ? (payload as ProxyEventSummary[])
+        : null
+      if (!batch || batch.length === 0) return
+      setProxyEvents((prev) => [...batch.slice().reverse(), ...prev].slice(0, 500))
     })
   }, [ipcConnected, refreshListeners, refreshProxyEvents])
 
