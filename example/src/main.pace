@@ -303,6 +303,10 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker, proxy: Pr
         let body = _jsonStrField(obj, "body", "")
         let headersVal = obj.get("headers") ?? JsonValue.ofArray([])
         let paramsVal = obj.get("params") ?? JsonValue.ofArray([])
+        let authMode = _jsonStrField(obj, "authMode", "none")
+        let bearerToken = _jsonStrField(obj, "bearerToken", "")
+        let basicUser = _jsonStrField(obj, "basicUser", "")
+        let basicPass = _jsonStrField(obj, "basicPass", "")
 
         return store.saveRequest(
             id,
@@ -312,7 +316,11 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker, proxy: Pr
             url,
             json.encode(headersVal),
             json.encode(paramsVal),
-            body
+            body,
+            authMode,
+            bearerToken,
+            basicUser,
+            basicPass
         )
     })
 
@@ -398,14 +406,13 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker, proxy: Pr
 
         let raw = File.readText(pathOpt!)?
         let doc = json.parseObject(raw)?
+        let summary = store.importExportData(doc)?
 
-        return ok(JsonValue.ofObject(
-            {
-                "cancelled": JsonValue.ofBool(false),
-                "path": JsonValue.ofString(pathOpt!),
-                "data": doc
-            }
-        ))
+        return ok(JsonValue.ofObject({
+            "cancelled": JsonValue.ofBool(false),
+            "path": JsonValue.ofString(pathOpt!),
+            "summary": summary
+        }))
     })
 
     let _ = p.bindString("clipboard_copy", (text: string) -> string => {

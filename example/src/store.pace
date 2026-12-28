@@ -59,8 +59,13 @@ export class PacemanStore {
             )?
 
             self.db.execute(
-                "                CREATE TABLE IF NOT EXISTS requests (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    collection_id INTEGER NOT NULL,\n                    name TEXT NOT NULL,\n                    method TEXT NOT NULL,\n                    url TEXT NOT NULL,\n                    headers_json TEXT NOT NULL,\n                    params_json TEXT NOT NULL,\n                    body TEXT NOT NULL,\n                    updated_at INTEGER NOT NULL,\n                    FOREIGN KEY (collection_id) REFERENCES collections(id) ON DELETE CASCADE\n                )\n                "
+                "                CREATE TABLE IF NOT EXISTS requests (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    collection_id INTEGER NOT NULL,\n                    name TEXT NOT NULL,\n                    method TEXT NOT NULL,\n                    url TEXT NOT NULL,\n                    headers_json TEXT NOT NULL,\n                    params_json TEXT NOT NULL,\n                    body TEXT NOT NULL,\n                    auth_mode TEXT NOT NULL DEFAULT 'none',\n                    bearer_token TEXT NOT NULL DEFAULT '',\n                    basic_user TEXT NOT NULL DEFAULT '',\n                    basic_pass TEXT NOT NULL DEFAULT '',\n                    updated_at INTEGER NOT NULL,\n                    FOREIGN KEY (collection_id) REFERENCES collections(id) ON DELETE CASCADE\n                )\n                "
             )?
+
+            let _ = self.db.execute("ALTER TABLE requests ADD COLUMN auth_mode TEXT NOT NULL DEFAULT 'none'")
+            let _ = self.db.execute("ALTER TABLE requests ADD COLUMN bearer_token TEXT NOT NULL DEFAULT ''")
+            let _ = self.db.execute("ALTER TABLE requests ADD COLUMN basic_user TEXT NOT NULL DEFAULT ''")
+            let _ = self.db.execute("ALTER TABLE requests ADD COLUMN basic_pass TEXT NOT NULL DEFAULT ''")
 
             self.db.execute(
                 "                CREATE TABLE IF NOT EXISTS history (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    method TEXT NOT NULL,\n                    url TEXT NOT NULL,\n                    status INTEGER NOT NULL,\n                    status_text TEXT NOT NULL,\n                    duration_ms INTEGER NOT NULL,\n                    size_bytes INTEGER NOT NULL,\n                    request_headers_json TEXT NOT NULL,\n                    request_body TEXT NOT NULL,\n                    response_headers_json TEXT NOT NULL,\n                    response_body TEXT NOT NULL,\n                    error_msg TEXT NOT NULL,\n                    created_at INTEGER NOT NULL\n                )\n                "
@@ -190,7 +195,7 @@ export class PacemanStore {
         var items: List<JsonValue> = []
 
         self.db.each(
-            "SELECT id, collection_id, name, method, url, headers_json, params_json, body, updated_at FROM requests ORDER BY updated_at DESC, id DESC",
+            "SELECT id, collection_id, name, method, url, headers_json, params_json, body, auth_mode, bearer_token, basic_user, basic_pass, updated_at FROM requests ORDER BY updated_at DESC, id DESC",
             (row: Row) -> Unit => {
                 let headersVal = json.parse(row.text(5)) catch => JsonValue.ofArray([])
                 let paramsVal = json.parse(row.text(6)) catch => JsonValue.ofArray([])
@@ -204,7 +209,11 @@ export class PacemanStore {
                     "headers": headersVal,
                     "params": paramsVal,
                     "body": JsonValue.ofString(row.text(7)),
-                    "updatedAt": JsonValue.ofInt(row.int(8))
+                    "authMode": JsonValue.ofString(row.text(8)),
+                    "bearerToken": JsonValue.ofString(row.text(9)),
+                    "basicUser": JsonValue.ofString(row.text(10)),
+                    "basicPass": JsonValue.ofString(row.text(11)),
+                    "updatedAt": JsonValue.ofInt(row.int(12))
                 }))
             }
         )?
@@ -258,14 +267,18 @@ export class PacemanStore {
         url: string,
         headersJson: string,
         paramsJson: string,
-        body: string
+        body: string,
+        authMode: string = "none",
+        bearerToken: string = "",
+        basicUser: string = "",
+        basicPass: string = ""
     ) -> Result<JsonValue, string> {
         let now = time.now()
         let resolvedCollectionId = self.resolveCollectionId(collectionId)?
 
         if id > 0 {
             let _ = self.db.executeParams(
-                "UPDATE requests SET collection_id = ?, name = ?, method = ?, url = ?, headers_json = ?, params_json = ?, body = ?, updated_at = ? WHERE id = ?",
+                "UPDATE requests SET collection_id = ?, name = ?, method = ?, url = ?, headers_json = ?, params_json = ?, body = ?, auth_mode = ?, bearer_token = ?, basic_user = ?, basic_pass = ?, updated_at = ? WHERE id = ?",
                 [
                     SqlValue.Int(val: resolvedCollectionId),
                     SqlValue.Text(val: name),
@@ -274,6 +287,10 @@ export class PacemanStore {
                     SqlValue.Text(val: headersJson),
                     SqlValue.Text(val: paramsJson),
                     SqlValue.Text(val: body),
+                    SqlValue.Text(val: authMode),
+                    SqlValue.Text(val: bearerToken),
+                    SqlValue.Text(val: basicUser),
+                    SqlValue.Text(val: basicPass),
                     SqlValue.Int(val: now),
                     SqlValue.Int(val: id)
                 ]
@@ -285,12 +302,13 @@ export class PacemanStore {
                 "name": JsonValue.ofString(name),
                 "method": JsonValue.ofString(method),
                 "url": JsonValue.ofString(url),
+                "authMode": JsonValue.ofString(authMode),
                 "updatedAt": JsonValue.ofInt(now)
             }))
         }
 
         let _ = self.db.executeParams(
-            "INSERT INTO requests (collection_id, name, method, url, headers_json, params_json, body, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO requests (collection_id, name, method, url, headers_json, params_json, body, auth_mode, bearer_token, basic_user, basic_pass, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 SqlValue.Int(val: resolvedCollectionId),
                 SqlValue.Text(val: name),
@@ -299,6 +317,10 @@ export class PacemanStore {
                 SqlValue.Text(val: headersJson),
                 SqlValue.Text(val: paramsJson),
                 SqlValue.Text(val: body),
+                SqlValue.Text(val: authMode),
+                SqlValue.Text(val: bearerToken),
+                SqlValue.Text(val: basicUser),
+                SqlValue.Text(val: basicPass),
                 SqlValue.Int(val: now)
             ]
         )?
@@ -311,7 +333,205 @@ export class PacemanStore {
             "name": JsonValue.ofString(name),
             "method": JsonValue.ofString(method),
             "url": JsonValue.ofString(url),
+            "authMode": JsonValue.ofString(authMode),
             "updatedAt": JsonValue.ofInt(now)
+        }))
+    }
+
+    fn importExportData(doc: JsonValue) -> Result<JsonValue, string> {
+        let rootOpt = doc.asObject()
+
+        if rootOpt == null {
+            return error("Invalid import file: expected a JSON object")
+        }
+
+        let root = rootOpt!
+        let verVal = root.get("version")
+
+        if verVal != null {
+            let ver = verVal!.asInt() ?? -1
+
+            if ver != 1 {
+                return error("Unsupported import schema version: ${ver} (expected 1)")
+            }
+        }
+
+        let reqsVal = root.get("requests")
+
+        if reqsVal == null || reqsVal!.asArray() == null {
+            return error("Invalid import file: missing 'requests' array")
+        }
+
+        let reqsArr = reqsVal!.asArray()!
+        var colsArr: List<JsonValue> = []
+        let colsVal = root.get("collections")
+
+        if colsVal != null {
+            let parsedCols = colsVal!.asArray()
+
+            if parsedCols != null {
+                colsArr = parsedCols!
+            }
+        }
+
+        let now = time.now()
+        var importedCollections = 0
+        var importedRequests = 0
+        var skippedRequests = 0
+
+        self.db.transaction(() -> Result<Unit, string> => {
+            var colNameToId: Map<string, int> = {}
+
+            self.db.each(
+                "SELECT id, name FROM collections",
+                (row: Row) -> Unit => {
+                    colNameToId[row.text(1).trim().toLower()] = row.int(0)
+                }
+            )?
+
+            var importColMap: Map<int, int> = {}
+
+            for item in colsArr {
+                let cObjOpt = item.asObject()
+
+                if cObjOpt != null {
+                    let cObj = cObjOpt!
+                    let oldId = if cObj.get("id") != null {
+                        cObj.get("id")!.asInt() ?? 0
+                    } else {
+                        0
+                    }
+                    let rawName = if cObj.get("name") != null {
+                        (cObj.get("name")!.asString() ?? "Imported Collection").trim()
+                    } else {
+                        "Imported Collection"
+                    }
+                    let cname = if rawName.isEmpty {
+                        "Imported Collection"
+                    } else {
+                        rawName
+                    }
+                    let key = cname.toLower()
+                    let existingId = colNameToId.get(key)
+
+                    if existingId != null {
+                        if oldId > 0 {
+                            importColMap[oldId] = existingId!
+                        }
+                    } else {
+                        let _ = self.db.executeParams(
+                            "INSERT INTO collections (name, created_at) VALUES (?, ?)",
+                            [SqlValue.Text(val: cname), SqlValue.Int(val: now)]
+                        )?
+                        let createdId = self.db.lastInsertRowId()
+                        colNameToId[key] = createdId
+                        importedCollections = importedCollections + 1
+                        if oldId > 0 {
+                            importColMap[oldId] = createdId
+                        }
+                    }
+                }
+            }
+
+            let defaultColId = self.ensureDefaultCollection()?
+
+            for rItem in reqsArr {
+                let rObjOpt = rItem.asObject()
+
+                if rObjOpt != null {
+                    let rObj = rObjOpt!
+                    let oldColId = if rObj.get("collectionId") != null {
+                        rObj.get("collectionId")!.asInt() ?? 0
+                    } else {
+                        0
+                    }
+                    let targetColId = importColMap.get(oldColId) ?? defaultColId
+                    let name = if rObj.get("name") != null {
+                        (rObj.get("name")!.asString() ?? "Imported Request").trim()
+                    } else {
+                        "Imported Request"
+                    }
+                    let method = if rObj.get("method") != null {
+                        (rObj.get("method")!.asString() ?? "GET").toUpper()
+                    } else {
+                        "GET"
+                    }
+                    let url = if rObj.get("url") != null {
+                        rObj.get("url")!.asString() ?? ""
+                    } else {
+                        ""
+                    }
+
+                    let dupCount = self.db.scalarIntParams(
+                        "SELECT COUNT(*) FROM requests WHERE collection_id = ? AND method = ? AND url = ? AND name = ?",
+                        [
+                            SqlValue.Int(val: targetColId),
+                            SqlValue.Text(val: method),
+                            SqlValue.Text(val: url),
+                            SqlValue.Text(val: name)
+                        ]
+                    )? ?? 0
+
+                    if dupCount > 0 {
+                        skippedRequests = skippedRequests + 1
+                    } else {
+                        let headersJson = json.encode(rObj.get("headers") ?? JsonValue.ofArray([]))
+                        let paramsJson = json.encode(rObj.get("params") ?? JsonValue.ofArray([]))
+                        let body = if rObj.get("body") != null {
+                            rObj.get("body")!.asString() ?? ""
+                        } else {
+                            ""
+                        }
+                        let authMode = if rObj.get("authMode") != null {
+                            rObj.get("authMode")!.asString() ?? "none"
+                        } else {
+                            "none"
+                        }
+                        let bearerToken = if rObj.get("bearerToken") != null {
+                            rObj.get("bearerToken")!.asString() ?? ""
+                        } else {
+                            ""
+                        }
+                        let basicUser = if rObj.get("basicUser") != null {
+                            rObj.get("basicUser")!.asString() ?? ""
+                        } else {
+                            ""
+                        }
+                        let basicPass = if rObj.get("basicPass") != null {
+                            rObj.get("basicPass")!.asString() ?? ""
+                        } else {
+                            ""
+                        }
+
+                        let _ = self.db.executeParams(
+                            "INSERT INTO requests (collection_id, name, method, url, headers_json, params_json, body, auth_mode, bearer_token, basic_user, basic_pass, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            [
+                                SqlValue.Int(val: targetColId),
+                                SqlValue.Text(val: name),
+                                SqlValue.Text(val: method),
+                                SqlValue.Text(val: url),
+                                SqlValue.Text(val: headersJson),
+                                SqlValue.Text(val: paramsJson),
+                                SqlValue.Text(val: body),
+                                SqlValue.Text(val: authMode),
+                                SqlValue.Text(val: bearerToken),
+                                SqlValue.Text(val: basicUser),
+                                SqlValue.Text(val: basicPass),
+                                SqlValue.Int(val: now)
+                            ]
+                        )?
+                        importedRequests = importedRequests + 1
+                    }
+                }
+            }
+
+            return ok()
+        })?
+
+        return ok(JsonValue.ofObject({
+            "importedCollections": JsonValue.ofInt(importedCollections),
+            "importedRequests": JsonValue.ofInt(importedRequests),
+            "skippedRequests": JsonValue.ofInt(skippedRequests)
         }))
     }
 

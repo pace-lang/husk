@@ -3,16 +3,24 @@ import { createFileRoute } from "@tanstack/react-router"
 import {
   Download,
   Loader2,
-  Plus,
   Save,
   Send,
+  SlidersHorizontal,
   Sparkles,
   Upload,
-  X,
 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
+import { AuthPanel, type AuthMode } from "@/components/auth-panel"
+import {
+  EnvVarsDialog,
+  applyEnvVars,
+  loadEnvVars,
+  saveEnvVars,
+  type EnvVarRow,
+} from "@/components/env-dialog"
 import { KeyValueEditor, emptyKvRow } from "@/components/key-value-editor"
+import { RequestTabBar } from "@/components/request-tabs"
 import { ResponseViewer } from "@/components/response-viewer"
 import { RulesPanel } from "@/components/rules-panel"
 import { StudioSidebar } from "@/components/sidebar"
@@ -87,7 +95,6 @@ const QUERY_KEYS = {
 }
 
 type RequestSectionTab = "params" | "body" | "headers" | "auth"
-type AuthMode = "none" | "bearer" | "basic"
 
 interface RequestTabState {
   tabKey: string
@@ -210,6 +217,14 @@ function PacemanApp() {
   // New collection dialog
   const [collectionDialogOpen, setCollectionDialogOpen] = useState(false)
   const [newCollectionName, setNewCollectionName] = useState("")
+
+  // Environment variables ({{baseUrl}}, etc.)
+  const [envDialogOpen, setEnvDialogOpen] = useState(false)
+  const [envVars, setEnvVars] = useState<EnvVarRow[]>(() => loadEnvVars())
+  const handleEnvVarsChange = useCallback((next: EnvVarRow[]) => {
+    setEnvVars(next)
+    saveEnvVars(next)
+  }, [])
 
   // App mode & WireTap proxy state
   const [appMode, setAppMode] = useState<AppMode>("client")
@@ -414,6 +429,10 @@ function PacemanApp() {
         headers: [...(first.headers ?? []), emptyKvRow()],
         params: [...(first.params ?? []), emptyKvRow()],
         body: first.body ?? "",
+        authMode: first.authMode ?? "none",
+        bearerToken: first.bearerToken ?? "",
+        basicUser: first.basicUser ?? "",
+        basicPass: first.basicPass ?? "",
         reqTab: first.body?.trim() ? "body" : "params",
       }
       setTabs([initialTab])
@@ -435,6 +454,10 @@ function PacemanApp() {
         headers: tab.headers.filter((r) => r.key.trim() !== ""),
         params: tab.params.filter((r) => r.key.trim() !== ""),
         body: tab.body,
+        authMode: tab.authMode,
+        bearerToken: tab.bearerToken,
+        basicUser: tab.basicUser,
+        basicPass: tab.basicPass,
       }),
     onSuccess: (res, tab) => {
       updateTab(tab.tabKey, {
@@ -551,6 +574,10 @@ function PacemanApp() {
         headers: [...(item.headers ?? []), emptyKvRow()],
         params: [...(item.params ?? []), emptyKvRow()],
         body: item.body ?? "",
+        authMode: item.authMode ?? "none",
+        bearerToken: item.bearerToken ?? "",
+        basicUser: item.basicUser ?? "",
+        basicPass: item.basicPass ?? "",
         reqTab: item.body?.trim() ? "body" : "params",
       }
       setTabs((prev) => [...prev, newTab])
@@ -615,39 +642,53 @@ function PacemanApp() {
       return
     }
 
-    const effectiveHeaders = [...activeTab.headers]
+    const resolvedUrl = applyEnvVars(trimmedUrl, envVars)
+    const effectiveHeaders = activeTab.headers.map((r) => ({
+      ...r,
+      key: applyEnvVars(r.key, envVars),
+      value: applyEnvVars(r.value, envVars),
+    }))
     const hasAuthHeader = effectiveHeaders.some(
       (r) => r.enabled && r.key.trim().toLowerCase() === "authorization",
     )
     if (!hasAuthHeader) {
-      if (activeTab.authMode === "bearer" && activeTab.bearerToken.trim()) {
+      const token = applyEnvVars(activeTab.bearerToken.trim(), envVars)
+      const user = applyEnvVars(activeTab.basicUser, envVars)
+      const pass = applyEnvVars(activeTab.basicPass, envVars)
+      if (activeTab.authMode === "bearer" && token) {
         effectiveHeaders.push({
           key: "Authorization",
-          value: `Bearer ${activeTab.bearerToken.trim()}`,
+          value: `Bearer ${token}`,
           enabled: true,
         })
-      } else if (
-        activeTab.authMode === "basic" &&
-        (activeTab.basicUser || activeTab.basicPass)
-      ) {
+      } else if (activeTab.authMode === "basic" && (user || pass)) {
         effectiveHeaders.push({
           key: "Authorization",
-          value: `Basic ${encodeBase64Utf8(`${activeTab.basicUser}:${activeTab.basicPass}`)}`,
+          value: `Basic ${encodeBase64Utf8(`${user}:${pass}`)}`,
           enabled: true,
         })
       }
     }
 
+    const effectiveQuery = activeTab.params
+      .filter((r) => r.key.trim() !== "")
+      .map((r) => ({
+        ...r,
+        key: applyEnvVars(r.key, envVars),
+        value: applyEnvVars(r.value, envVars),
+      }))
+    const effectiveBody = applyEnvVars(activeTab.body, envVars)
+
     const targetTabKey = activeTab.tabKey
     updateTab(targetTabKey, { isSending: true })
-    setStatusNote(`Sending ${activeTab.method} ${trimmedUrl}…`)
+    setStatusNote(`Sending ${activeTab.method} ${resolvedUrl}…`)
     try {
       const res = await invokeHusk<HttpSendResponse>("http_send", {
         method: activeTab.method,
-        url: trimmedUrl,
+        url: resolvedUrl,
         headers: effectiveHeaders.filter((r) => r.key.trim() !== ""),
-        query: activeTab.params.filter((r) => r.key.trim() !== ""),
-        body: activeTab.body,
+        query: effectiveQuery,
+        body: effectiveBody,
         timeoutMs: 15000,
       })
       updateTab(targetTabKey, { response: res })
@@ -661,7 +702,7 @@ function PacemanApp() {
     } finally {
       updateTab(targetTabKey, { isSending: false })
     }
-  }, [activeTab, updateTab])
+  }, [activeTab, envVars, updateTab])
 
   const handlePrettifyBody = () => {
     const trimmed = activeTab.body.trim()
@@ -695,34 +736,19 @@ function PacemanApp() {
       const res = await invokeHusk<{
         cancelled: boolean
         path?: string
-        data?: {
-          collections?: CollectionItem[]
-          requests?: SavedRequestItem[]
+        summary?: {
+          importedCollections: number
+          importedRequests: number
+          skippedRequests: number
         }
       }>("import_requests")
-      if (!res.cancelled && res.data?.requests?.length) {
-        const colIdMap = new Map<number, number>()
-        for (const col of res.data.collections ?? []) {
-          const created = await invokeHusk<CollectionItem>(
-            "collection_create",
-            { name: col.name || "Imported Collection" },
-          )
-          colIdMap.set(col.id, created.id)
-        }
-        const fallbackColId = getDefaultCollectionId(collections)
-        for (const r of res.data.requests) {
-          await invokeHusk("request_save", {
-            id: 0,
-            collectionId: colIdMap.get(r.collectionId) ?? fallbackColId,
-            name: r.name || "Imported Request",
-            method: r.method || "GET",
-            url: r.url || "",
-            headers: r.headers ?? [],
-            params: r.params ?? [],
-            body: r.body ?? "",
-          })
-        }
-        setStatusNote(`Imported ${res.data.requests.length} request(s)`)
+      if (!res.cancelled && res.summary) {
+        const { importedRequests, skippedRequests, importedCollections } =
+          res.summary
+        setStatusNote(
+          `Imported ${importedRequests} request(s), ${importedCollections} collection(s)` +
+            (skippedRequests > 0 ? ` (${skippedRequests} duplicate skipped)` : ""),
+        )
         void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.appState })
       }
     } catch (err) {
@@ -859,76 +885,14 @@ function PacemanApp() {
 
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
           {/* Multi-tab Request Bar */}
-          <div className="flex h-9 shrink-0 items-center overflow-x-auto border-b bg-card/60 px-1.5">
-            {tabs.map((tab) => {
-              const isActive = tab.tabKey === activeTab.tabKey
-              return (
-                <div
-                  key={tab.tabKey}
-                  role="tab"
-                  tabIndex={0}
-                  aria-selected={isActive}
-                  onClick={() => setActiveTabKey(tab.tabKey)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault()
-                      setActiveTabKey(tab.tabKey)
-                    }
-                  }}
-                  className={`group relative flex h-full max-w-50 shrink-0 cursor-pointer items-center gap-1.5 border-r border-border/50 px-2.5 text-xs transition-colors ${
-                    isActive
-                      ? "bg-background text-foreground"
-                      : "text-muted-foreground hover:bg-accent/40 hover:text-foreground"
-                  }`}
-                >
-                  {isActive && (
-                    <span className="absolute right-0 bottom-0 left-0 h-0.5 bg-primary" />
-                  )}
-                  <span
-                    className={`shrink-0 font-mono text-[10px] font-bold ${METHOD_COLORS[tab.method] ?? "text-foreground"}`}
-                  >
-                    {tab.method}
-                  </span>
-                  <span className="truncate font-medium">
-                    {tab.name.trim() || "Untitled Request"}
-                  </span>
-                  {tab.dirty && (
-                    <span
-                      className="size-1.5 shrink-0 rounded-full bg-primary"
-                      title="Unsaved changes"
-                    />
-                  )}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      handleCloseTab(tab.tabKey)
-                    }}
-                    className="ml-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded opacity-0 transition-opacity hover:bg-accent group-hover:opacity-100"
-                    aria-label="Close tab"
-                  >
-                    <X className="size-3" />
-                  </button>
-                </div>
-              )
-            })}
-
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    onClick={() => handleNewTab()}
-                    className="ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                    aria-label="New tab"
-                  >
-                    <Plus className="size-3.5" />
-                  </button>
-                }
-              />
-              <TooltipContent side="bottom">New tab (Ctrl+T)</TooltipContent>
-            </Tooltip>
-          </div>
+          <RequestTabBar
+            tabs={tabs}
+            activeTabKey={activeTab.tabKey}
+            methodColors={METHOD_COLORS}
+            onSelectTab={setActiveTabKey}
+            onCloseTab={handleCloseTab}
+            onNewTab={() => handleNewTab()}
+          />
 
           {/* Request Name Bar */}
           <div className="flex h-8 shrink-0 items-center justify-between gap-3 border-b bg-card/30 px-3">
@@ -1137,86 +1101,13 @@ function PacemanApp() {
                 )}
 
                 {activeTab.reqTab === "auth" && (
-                  <div className="space-y-4 p-4">
-                    <div className="space-y-1.5">
-                      <label className="text-[11px] font-medium text-muted-foreground">
-                        Authentication Type
-                      </label>
-                      <Select
-                        value={activeTab.authMode}
-                        onValueChange={(v) => {
-                          if (v) {
-                            updateActiveTab({ authMode: v as AuthMode })
-                          }
-                        }}
-                      >
-                        <SelectTrigger className="h-8 w-52 bg-card text-xs">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">No Auth</SelectItem>
-                          <SelectItem value="bearer">Bearer Token</SelectItem>
-                          <SelectItem value="basic">Basic Auth</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    {activeTab.authMode === "bearer" && (
-                      <div className="space-y-1.5">
-                        <label className="text-[11px] font-medium text-muted-foreground">
-                          Token
-                        </label>
-                        <Input
-                          type="password"
-                          value={activeTab.bearerToken}
-                          onChange={(e) =>
-                            updateActiveTab({ bearerToken: e.target.value })
-                          }
-                          placeholder="Paste Bearer token"
-                          className="h-8 bg-card font-mono text-xs"
-                        />
-                        <p className="text-[11px] text-muted-foreground">
-                          Sends{" "}
-                          <code className="text-foreground/80">
-                            Authorization: Bearer &lt;token&gt;
-                          </code>{" "}
-                          header automatically.
-                        </p>
-                      </div>
-                    )}
-
-                    {activeTab.authMode === "basic" && (
-                      <div className="grid max-w-md gap-3">
-                        <div className="space-y-1.5">
-                          <label className="text-[11px] font-medium text-muted-foreground">
-                            Username
-                          </label>
-                          <Input
-                            value={activeTab.basicUser}
-                            onChange={(e) =>
-                              updateActiveTab({ basicUser: e.target.value })
-                            }
-                            placeholder="Username"
-                            className="h-8 bg-card font-mono text-xs"
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <label className="text-[11px] font-medium text-muted-foreground">
-                            Password
-                          </label>
-                          <Input
-                            type="password"
-                            value={activeTab.basicPass}
-                            onChange={(e) =>
-                              updateActiveTab({ basicPass: e.target.value })
-                            }
-                            placeholder="Password"
-                            className="h-8 bg-card font-mono text-xs"
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                  <AuthPanel
+                    authMode={activeTab.authMode}
+                    bearerToken={activeTab.bearerToken}
+                    basicUser={activeTab.basicUser}
+                    basicPass={activeTab.basicPass}
+                    onChange={updateActiveTab}
+                  />
                 )}
               </div>
             </div>
@@ -1237,6 +1128,14 @@ function PacemanApp() {
       <footer className="flex h-7 shrink-0 items-center justify-between border-t bg-card px-3 text-[11px] text-muted-foreground select-none">
         <span className="truncate">{statusNote}</span>
         <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setEnvDialogOpen(true)}
+            className="inline-flex items-center gap-1 transition-colors hover:text-foreground"
+          >
+            <SlidersHorizontal className="size-3" />
+            Env ({envVars.filter((v) => v.key.trim()).length})
+          </button>
           <button
             type="button"
             onClick={() => void handleImport()}
@@ -1260,6 +1159,14 @@ function PacemanApp() {
           </span>
         </div>
       </footer>
+
+      {/* Environment Variables Dialog */}
+      <EnvVarsDialog
+        open={envDialogOpen}
+        onOpenChange={setEnvDialogOpen}
+        envVars={envVars}
+        onChange={handleEnvVarsChange}
+      />
 
       {/* New Collection Dialog */}
       <Dialog

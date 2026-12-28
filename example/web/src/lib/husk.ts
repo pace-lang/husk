@@ -19,6 +19,10 @@ export interface SavedRequestItem {
   headers: KeyValueRow[]
   params: KeyValueRow[]
   body: string
+  authMode?: "none" | "bearer" | "basic"
+  bearerToken?: string
+  basicUser?: string
+  basicPass?: string
   updatedAt: number
 }
 
