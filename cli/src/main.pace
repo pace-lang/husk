@@ -1,4 +1,4 @@
-/// CLI runner for Husk apps (`pace husk <command>` / `pace-husk <command>`).
+/// Standalone CLI runner for Husk desktop apps (`husk <command>`).
 
 import pace_husk.build { runBuild }
 import pace_husk.bundle.bundle { runBundle }
@@ -9,31 +9,31 @@ import pace_husk.util { joinArgs, loadManifest, shellEscape }
 import std.process as process
 
 fn _printHelp() -> Unit {
-    println("pace-husk — CLI runner for Husk desktop apps")
+    println("husk — CLI runner for Husk desktop apps")
     println("")
     println("Usage:")
 
     println(
-        "  pace husk init <name> [--template <t>] Scaffold a new Husk app (vanilla | vite-react)"
+        "  husk init <name> [--template <t>]        Scaffold a new Husk app (vanilla | vite-react)"
     )
 
     println(
-        "  pace husk dev [pace-run-args...]     Start beforeDevCommand, wait for devUrl, run `HUSK_DEV=1 pace run`"
+        "  husk dev [pace-run-args...]              Start beforeDevCommand, wait for devUrl, run `HUSK_DEV=1 pace run`"
     )
 
     println(
-        "  pace husk build [pace-build-args...] Run beforeBuildCommand, verify frontendDist, run `pace build`"
+        "  husk build [pace-build-args...]          Run beforeBuildCommand, verify frontendDist, run `pace build`"
     )
 
     println(
-        "  pace husk bundle [--target <t>] [--debug]  Build (--release by default) and package app (tar | deb | appimage | all)"
+        "  husk bundle [--target <t>] [--debug]     Build (--release by default) and package app (tar | deb | appimage | all)"
     )
 
     println(
-        "  pace husk info                       Check Pace toolchain and system WebView libraries"
+        "  husk info                                Check Pace toolchain and system WebView libraries"
     )
 
-    println("  pace husk help                       Show this help message")
+    println("  husk help                                Show this help message")
 }
 
 fn main() {
@@ -57,7 +57,7 @@ fn main() {
 
     if cmd == "init" {
         if argv.len < 3 {
-            println("[husk] Usage: pace husk init <name> [--template vanilla|vite-react]")
+            println("[husk] Usage: husk init <name> [--template vanilla|vite-react]")
             process.exit(1)
         }
 

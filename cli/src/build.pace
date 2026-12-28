@@ -1,4 +1,4 @@
-/// `pace husk build` — runs `beforeBuildCommand`, verifies `frontendDist`, and runs `pace build`.
+/// `husk build` — runs `beforeBuildCommand`, verifies `frontendDist`, and runs `pace build`.
 
 import husk
 import std.io { File }

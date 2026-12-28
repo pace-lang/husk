@@ -1,4 +1,4 @@
-/// `pace husk dev` — starts `beforeDevCommand`, waits for `devUrl`, and runs `HUSK_DEV=1 pace run`.
+/// `husk dev` — starts `beforeDevCommand`, waits for `devUrl`, and runs `HUSK_DEV=1 pace run`.
 
 import husk
 import pace_husk.util { shellEscape }

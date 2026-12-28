@@ -1,4 +1,4 @@
-/// `pace husk info` — checks local toolchain and platform WebView dependencies.
+/// `husk info` — checks local toolchain and platform WebView dependencies.
 
 import std.process as process
 

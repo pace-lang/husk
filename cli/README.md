@@ -1,10 +1,10 @@
-# `pace-husk` CLI
+# `husk` CLI
 
-External subcommand runner for Pace (`pace husk <command>`) that scaffolds Husk projects, checks system dependencies, and orchestrates `[tool.husk.build]` dev/build workflows from `pace.toml`.
+Standalone CLI runner for Husk desktop apps (`husk <command>`) that scaffolds projects, checks system dependencies, and orchestrates `[tool.husk.build]` dev/build/bundle workflows from `pace.toml`.
 
 ## Installation (Local)
 
-Build and install the CLI binary into `~/.pace/bin/pace-husk`:
+Build and install the CLI binary into `~/.pace/bin/husk`:
 
 ```bash
 pace install --path packages/husk/cli
@@ -21,14 +21,17 @@ pace install -g
 
 ```bash
 # Scaffold a new vanilla Husk app
-pace husk init my-app
+husk init my-app
 
 # Check Pace toolchain and Linux WebView system libraries
-pace husk info
+husk info
 
 # Start beforeDevCommand, wait for devUrl, run `HUSK_DEV=1 pace run`, and clean up on exit
-pace husk dev
+husk dev
 
 # Run beforeBuildCommand, verify frontendDist/spaEntry, and run `pace build`
-pace husk build
+husk build
+
+# Build (--release by default) and bundle for tar, deb, appimage, or all
+husk bundle --target appimage
 ```

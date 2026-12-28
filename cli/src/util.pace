@@ -1,4 +1,4 @@
-/// Shared shell and manifest helpers for the `pace-husk` CLI.
+/// Shared shell and manifest helpers for the `husk` CLI.
 
 import husk
 import std.io { File }

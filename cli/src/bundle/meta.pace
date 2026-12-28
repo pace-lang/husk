@@ -1,4 +1,4 @@
-/// Package metadata and architecture helpers for `pace husk bundle`.
+/// Package metadata and architecture helpers for `husk bundle`.
 
 import husk
 import husk.platform.linux.desktop { slugifyAppId }

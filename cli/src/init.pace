@@ -1,4 +1,4 @@
-/// `pace husk init <name> [--template vanilla|vite-react]` — scaffolds a new Husk desktop app.
+/// `husk init <name> [--template vanilla|vite-react]` — scaffolds a new Husk desktop app.
 
 import pace_husk.util { shellEscape }
 import std.env as env
@@ -108,7 +108,7 @@ fn _initVanilla(dirName: string, name: string, appTitle: string) -> int {
     }
 
     println("  pace install")
-    println("  pace husk dev")
+    println("  husk dev")
     return 0
 }
 
@@ -183,7 +183,7 @@ fn _initViteReact(dirName: string, name: string, appTitle: string) -> int {
 
     println("  bun --cwd web install")
     println("  pace install")
-    println("  pace husk dev")
+    println("  husk dev")
     return 0
 }
 
@@ -320,7 +320,7 @@ fn _copyTemplateDir(tmpl: string, dirName: string, name: string, appTitle: strin
         }
 
         println("  pace install")
-        println("  pace husk dev")
+        println("  husk dev")
         return 0
     }
 
@@ -335,7 +335,7 @@ fn _copyTemplateDir(tmpl: string, dirName: string, name: string, appTitle: strin
 
     println("  bun --cwd web install")
     println("  pace install")
-    println("  pace husk dev")
+    println("  husk dev")
     return 0
 }
 

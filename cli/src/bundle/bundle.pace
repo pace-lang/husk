@@ -1,4 +1,4 @@
-/// `pace husk bundle [--target tar|deb|appimage|all]` — builds and packages a Husk app.
+/// `husk bundle [--target tar|deb|appimage|all]` — builds and packages a Husk app.
 
 import husk
 import pace_husk.build { runBuild }

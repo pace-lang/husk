@@ -120,25 +120,25 @@ fn main() {
 
 ### 4. Run in Dev (HMR) or Build
 
-With `pace-husk` installed in `~/.pace/bin/` (see [cli/README.md](./cli/README.md)):
+With `husk` installed in `~/.pace/bin/` (see [cli/README.md](./cli/README.md)):
 
 ```bash
 # Check toolchain & WebView system libraries
-pace husk info
+husk info
 
 # Development (runs beforeDevCommand, waits for devUrl, launches with HUSK_DEV=1)
-pace husk dev
+husk dev
 
 # Production build (runs beforeBuildCommand, verifies frontendDist, runs pace build)
-pace husk build
+husk build
 ```
 
 You can also scaffold a minimal vanilla app in one command:
 
 ```bash
-pace husk init my-app
+husk init my-app
 cd my-app
-pace husk dev
+husk dev
 ```
 
 ## API Overview
