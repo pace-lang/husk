@@ -1,8 +1,8 @@
-import { FileText, Home, Moon, Sun, Table2 } from '~/components/icons';
+import { FileText, Home, Moon, Presentation, Sun, Table2 } from '~/components/icons';
 import { Button } from '~/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
 
-export type OfficeApp = 'home' | 'docs' | 'sheets';
+export type OfficeApp = 'home' | 'docs' | 'sheets' | 'slides';
 
 export function AppRail(props: {
   activeApp: OfficeApp;
@@ -92,6 +92,33 @@ export function AppRail(props: {
             )}
           />
           <TooltipContent side="right">Sheets (Excel)</TooltipContent>
+        </Tooltip>
+
+        <Tooltip>
+          <TooltipTrigger
+            render={(p) => (
+              <div class="relative flex items-center justify-center">
+                {props.activeApp === 'slides' && (
+                  <span class="absolute -left-2 h-5 w-0.5 rounded-r-full bg-amber-500" />
+                )}
+                <Button
+                  {...p}
+                  variant={props.activeApp === 'slides' ? 'secondary' : 'ghost'}
+                  size="icon"
+                  onClick={() => props.onChangeApp('slides')}
+                  aria-label="Slides"
+                  class={
+                    props.activeApp === 'slides'
+                      ? 'bg-amber-500/15 text-amber-500 hover:bg-amber-500/20 hover:text-amber-400'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }
+                >
+                  <Presentation class="size-4" />
+                </Button>
+              </div>
+            )}
+          />
+          <TooltipContent side="right">Slides (Presentations)</TooltipContent>
         </Tooltip>
       </nav>
 

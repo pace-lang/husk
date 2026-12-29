@@ -1,9 +1,17 @@
-import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, lazy, Loading, Show } from 'solid-js';
 import { AppRail, type OfficeApp } from '~/components/app-rail';
-import { DocsEditor } from '~/components/docs-editor';
 import { HomeView } from '~/components/home-view';
-import { SheetsEditor } from '~/components/sheets-editor';
 import { Titlebar } from '~/components/titlebar';
+
+const DocsEditor = lazy(() =>
+  import('~/components/docs-editor').then((m) => ({ default: m.DocsEditor })),
+);
+const SheetsEditor = lazy(() =>
+  import('~/components/sheets-editor').then((m) => ({ default: m.SheetsEditor })),
+);
+const SlidesEditor = lazy(() =>
+  import('~/components/slides-editor').then((m) => ({ default: m.SlidesEditor })),
+);
 import {
   Dialog,
   DialogContent,
@@ -22,13 +30,18 @@ import {
 import {
   addRecent,
   clearRecents,
+  DEFAULT_SLIDES,
   loadDocDraft,
   loadRecents,
   loadSheetsDraft,
+  loadSlidesDraft,
   type RecentFile,
   saveDocDraft,
   saveSheetsDraft,
+  saveSlidesDraft,
   SHEET_TEMPLATES,
+  SLIDE_TEMPLATE,
+  type SlideItem,
 } from '~/lib/storage';
 
 const DEFAULT_DOC_HTML = `
@@ -47,6 +60,7 @@ const DEFAULT_DOC_HTML = `
 export default function UniPacePage() {
   const initialDoc = typeof window !== 'undefined' ? loadDocDraft() : null;
   const initialSheets = typeof window !== 'undefined' ? loadSheetsDraft() : null;
+  const initialSlides = typeof window !== 'undefined' ? loadSlidesDraft() : null;
 
   const [activeApp, setActiveApp] = createSignal<OfficeApp>('home');
   const [dark, setDark] = createSignal(true);
@@ -75,6 +89,14 @@ export default function UniPacePage() {
   const [sheetPath, setSheetPath] = createSignal(initialSheets?.path ?? '');
   const [sheetDirty, setSheetDirty] = createSignal(false);
 
+  // Slides state
+  const [slides, setSlides] = createSignal<SlideItem[]>(initialSlides?.slides ?? DEFAULT_SLIDES);
+  const [activeSlideId, setActiveSlideId] = createSignal(
+    (initialSlides?.slides ?? DEFAULT_SLIDES)[0].id,
+  );
+  const [slidesPath, setSlidesPath] = createSignal(initialSlides?.path ?? '');
+  const [slidesDirty, setSlidesDirty] = createSignal(false);
+
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   function showToast(msg: string) {
@@ -94,7 +116,7 @@ export default function UniPacePage() {
     }
   }
 
-  const anyDirty = () => docDirty() || sheetDirty();
+  const anyDirty = () => docDirty() || sheetDirty() || slidesDirty();
 
   createEffect(anyDirty, (dirty) => {
     syncDirty(dirty);
@@ -103,6 +125,7 @@ export default function UniPacePage() {
   // Auto-save drafts locally (debounced to avoid serializing on every keystroke)
   let docDraftTimer: ReturnType<typeof setTimeout> | undefined;
   let sheetsDraftTimer: ReturnType<typeof setTimeout> | undefined;
+  let slidesDraftTimer: ReturnType<typeof setTimeout> | undefined;
   createEffect(docHtml, (html) => {
     if (docDraftTimer) clearTimeout(docDraftTimer);
     docDraftTimer = setTimeout(() => saveDocDraft(html, docPath()), 400);
@@ -111,14 +134,22 @@ export default function UniPacePage() {
     if (sheetsDraftTimer) clearTimeout(sheetsDraftTimer);
     sheetsDraftTimer = setTimeout(() => saveSheetsDraft(list, sheetPath()), 400);
   });
+  createEffect(slides, (list) => {
+    if (slidesDraftTimer) clearTimeout(slidesDraftTimer);
+    slidesDraftTimer = setTimeout(() => saveSlidesDraft(list, slidesPath()), 400);
+  });
 
   const activeFileName = () => {
+    if (activeApp() === 'slides') {
+      const p = slidesPath();
+      return p ? (p.split(/[\\/]/).pop() ?? p) : 'Untitled Deck.uslides';
+    }
     const p = activeApp() === 'sheets' ? sheetPath() : docPath();
     if (!p) return activeApp() === 'sheets' ? 'Untitled Sheet.xlsx' : 'Untitled Document.html';
     return p.split(/[\\/]/).pop() ?? p;
   };
 
-  function rememberFile(path: string, kind: 'doc' | 'sheet') {
+  function rememberFile(path: string, kind: 'doc' | 'sheet' | 'slides') {
     const name = path.split(/[\\/]/).pop() ?? path;
     setRecents(addRecent({ path, name, kind }));
   }
@@ -203,8 +234,10 @@ export default function UniPacePage() {
     }
   }
 
-  async function handleOpen(explicitKind?: 'doc' | 'sheet') {
-    const kind = explicitKind ?? (activeApp() === 'sheets' ? 'sheet' : 'doc');
+  async function handleOpen(explicitKind?: 'doc' | 'sheet' | 'slides') {
+    const kind =
+      explicitKind ??
+      (activeApp() === 'sheets' ? 'sheet' : activeApp() === 'slides' ? 'slides' : 'doc');
     if (ipcConnected()) {
       try {
         const res = await invokeHusk<{
@@ -216,7 +249,32 @@ export default function UniPacePage() {
         }>('doc_open', { kind });
         if (res.cancelled || !res.path) return;
         const lower = res.path.toLowerCase();
-        if (kind === 'doc') {
+        if (kind === 'slides') {
+          if (res.binary && res.contentBase64 && lower.endsWith('.pptx')) {
+            const { importPptxBuffer } = await import('~/lib/pptx-import');
+            const imported = await importPptxBuffer(base64ToArrayBuffer(res.contentBase64));
+            if (imported.length > 0) {
+              setSlides(imported);
+              setActiveSlideId(imported[0].id);
+              setSlidesPath(res.path.replace(/\.pptx$/i, '.uslides'));
+              setSlidesDirty(true);
+              setActiveApp('slides');
+              rememberFile(res.path, 'slides');
+              showToast(`Imported ${res.path.split(/[\\/]/).pop()} (${imported.length} slides)`);
+            }
+          } else {
+            const parsed = JSON.parse(res.content ?? '{}') as { slides?: SlideItem[] };
+            if (Array.isArray(parsed.slides) && parsed.slides.length > 0) {
+              setSlides(parsed.slides);
+              setActiveSlideId(parsed.slides[0].id);
+              setSlidesPath(res.path);
+              setSlidesDirty(false);
+              setActiveApp('slides');
+              rememberFile(res.path, 'slides');
+              showToast(`Opened ${res.path.split(/[\\/]/).pop()}`);
+            }
+          }
+        } else if (kind === 'doc') {
           if (res.binary && res.contentBase64 && lower.endsWith('.docx')) {
             await loadDocxBuffer(res.path, base64ToArrayBuffer(res.contentBase64));
           } else {
@@ -248,11 +306,38 @@ export default function UniPacePage() {
     }
 
     const picked = await pickLocalFile(
-      kind === 'sheet' ? '.xlsx,.xls,.csv,.tsv,.txt' : '.docx,.html,.htm,.md,.txt',
+      kind === 'sheet'
+        ? '.xlsx,.xls,.csv,.tsv,.txt'
+        : kind === 'slides'
+          ? '.pptx,.uslides,.json'
+          : '.docx,.html,.htm,.md,.txt',
     );
     if (!picked) return;
     const lower = picked.name.toLowerCase();
-    if (kind === 'doc') {
+    if (kind === 'slides') {
+      if (picked.arrayBuffer && lower.endsWith('.pptx')) {
+        const { importPptxBuffer } = await import('~/lib/pptx-import');
+        const imported = await importPptxBuffer(picked.arrayBuffer);
+        if (imported.length > 0) {
+          setSlides(imported);
+          setActiveSlideId(imported[0].id);
+          setSlidesPath(picked.name.replace(/\.pptx$/i, '.uslides'));
+          setSlidesDirty(true);
+          setActiveApp('slides');
+          showToast(`Imported ${picked.name} (${imported.length} slides)`);
+        }
+      } else {
+        const parsed = JSON.parse(picked.content ?? '{}') as { slides?: SlideItem[] };
+        if (Array.isArray(parsed.slides) && parsed.slides.length > 0) {
+          setSlides(parsed.slides);
+          setActiveSlideId(parsed.slides[0].id);
+          setSlidesPath(picked.name);
+          setSlidesDirty(false);
+          setActiveApp('slides');
+          showToast(`Opened ${picked.name}`);
+        }
+      }
+    } else if (kind === 'doc') {
       if (picked.arrayBuffer && lower.endsWith('.docx')) {
         await loadDocxBuffer(picked.name, picked.arrayBuffer);
       } else {
@@ -318,11 +403,23 @@ export default function UniPacePage() {
 
   async function handleSave() {
     if (activeApp() === 'home') return;
-    const kind = activeApp() === 'sheets' ? 'sheet' : 'doc';
+    const kind =
+      activeApp() === 'sheets' ? 'sheet' : activeApp() === 'slides' ? 'slides' : 'doc';
     const activeSheet = sheets().find((s) => s.id === activeSheetId()) ?? sheets()[0];
-    const content = kind === 'doc' ? docHtml() : sheetToCsv(activeSheet);
-    const path = kind === 'doc' ? docPath() : sheetPath();
-    const defaultName = kind === 'doc' ? 'untitled.html' : `${activeSheet.name}.csv`;
+    const content =
+      kind === 'doc'
+        ? docHtml()
+        : kind === 'slides'
+          ? JSON.stringify({ version: 1, slides: slides() }, null, 2)
+          : sheetToCsv(activeSheet);
+    const path =
+      kind === 'doc' ? docPath() : kind === 'slides' ? slidesPath() : sheetPath();
+    const defaultName =
+      kind === 'doc'
+        ? 'untitled.html'
+        : kind === 'slides'
+          ? 'deck.uslides'
+          : `${activeSheet.name}.csv`;
 
     if (ipcConnected()) {
       try {
@@ -337,6 +434,10 @@ export default function UniPacePage() {
           setDocPath(res.path);
           setDocDirty(false);
           rememberFile(res.path, 'doc');
+        } else if (kind === 'slides') {
+          setSlidesPath(res.path);
+          setSlidesDirty(false);
+          rememberFile(res.path, 'slides');
         } else {
           setSheetPath(res.path);
           setSheetDirty(false);
@@ -352,21 +453,36 @@ export default function UniPacePage() {
     downloadTextFile(
       defaultName,
       content,
-      kind === 'doc' ? 'text/html;charset=utf-8' : 'text/csv;charset=utf-8',
+      kind === 'doc'
+        ? 'text/html;charset=utf-8'
+        : kind === 'slides'
+          ? 'application/json'
+          : 'text/csv;charset=utf-8',
     );
     if (kind === 'doc') setDocDirty(false);
+    else if (kind === 'slides') setSlidesDirty(false);
     else setSheetDirty(false);
     showToast(`Downloaded ${defaultName}`);
   }
 
-  function handleNew(explicitKind?: 'doc' | 'sheet') {
-    const kind = explicitKind ?? (activeApp() === 'sheets' ? 'sheet' : 'doc');
+  function handleNew(explicitKind?: 'doc' | 'sheet' | 'slides') {
+    const kind =
+      explicitKind ??
+      (activeApp() === 'sheets' ? 'sheet' : activeApp() === 'slides' ? 'slides' : 'doc');
     if (kind === 'doc') {
       setDocHtml('<p><br/></p>');
       setDocPath('');
       setDocDirty(false);
       setActiveApp('docs');
       showToast('New blank document');
+    } else if (kind === 'slides') {
+      const next = SLIDE_TEMPLATE.slides();
+      setSlides(next);
+      setActiveSlideId(next[0].id);
+      setSlidesPath('');
+      setSlidesDirty(false);
+      setActiveApp('slides');
+      showToast('New slide deck');
     } else {
       const id = `sheet-${Date.now()}`;
       setSheets([{ id, name: 'Sheet1', rows: 30, cols: 12, cells: {} }]);
@@ -381,9 +497,11 @@ export default function UniPacePage() {
   const commands = createMemo(() => [
     { label: 'New Blank Document (Ctrl+N)', run: () => handleNew('doc') },
     { label: 'New Blank Spreadsheet', run: () => handleNew('sheet') },
+    { label: 'New Slide Deck', run: () => handleNew('slides') },
     { label: 'Go to Home & Templates', run: () => setActiveApp('home') },
     { label: 'Switch to Docs (Word)', run: () => setActiveApp('docs') },
     { label: 'Switch to Sheets (Excel)', run: () => setActiveApp('sheets') },
+    { label: 'Switch to Slides (Presentations)', run: () => setActiveApp('slides') },
     { label: 'Open Document (.docx / .html / .md)', run: () => void handleOpen('doc') },
     { label: 'Open Spreadsheet (.xlsx / .csv)', run: () => void handleOpen('sheet') },
     { label: 'Save Active File (Ctrl+S)', run: () => void handleSave() },
@@ -429,7 +547,13 @@ export default function UniPacePage() {
       <Titlebar
         activeApp={activeApp()}
         fileName={activeFileName()}
-        dirty={activeApp() === 'docs' ? docDirty() : sheetDirty()}
+        dirty={
+          activeApp() === 'docs'
+            ? docDirty()
+            : activeApp() === 'slides'
+              ? slidesDirty()
+              : sheetDirty()
+        }
         onNew={() => handleNew()}
         onOpen={() => void handleOpen()}
         onSave={() => void handleSave()}
@@ -475,56 +599,84 @@ export default function UniPacePage() {
               setActiveApp('sheets');
               showToast(`Created ${SHEET_TEMPLATES[idx].title}`);
             }}
+            onPickSlideTemplate={() => {
+              const next = SLIDE_TEMPLATE.slides();
+              setSlides(next);
+              setActiveSlideId(next[0].id);
+              setSlidesPath('');
+              setSlidesDirty(true);
+              setActiveApp('slides');
+              showToast(`Created ${SLIDE_TEMPLATE.title}`);
+            }}
           />
+        </Show>
+
+        <Show when={activeApp() === 'slides'}>
+          <Loading fallback={<div class="flex flex-1 items-center justify-center text-xs text-muted-foreground">Loading Slides…</div>}>
+            <SlidesEditor
+              slides={slides()}
+              activeSlideId={activeSlideId()}
+              fileName={activeFileName()}
+              onSelectSlide={setActiveSlideId}
+              onUpdateSlides={(next) => {
+                setSlides(next);
+                setSlidesDirty(true);
+              }}
+            />
+          </Loading>
         </Show>
 
         <Show when={activeApp() === 'docs'}>
-          <DocsEditor
-            content={docHtml()}
-            fileName={activeFileName()}
-            onChange={(html) => {
-              setDocHtml(html);
-              setDocDirty(true);
-            }}
-            onSaveRequest={() => void handleSave()}
-          />
+          <Loading fallback={<div class="flex flex-1 items-center justify-center text-xs text-muted-foreground">Loading Docs…</div>}>
+            <DocsEditor
+              content={docHtml()}
+              fileName={activeFileName()}
+              onChange={(html) => {
+                setDocHtml(html);
+                setDocDirty(true);
+              }}
+              onSaveRequest={() => void handleSave()}
+            />
+          </Loading>
         </Show>
 
         <Show when={activeApp() === 'sheets'}>
-          <SheetsEditor
-            sheets={sheets()}
-            activeSheetId={activeSheetId()}
-            onSelectSheet={setActiveSheetId}
-            onAddSheet={() => {
-              const id = `sheet-${Date.now()}`;
-              const nextNum = sheets().length + 1;
-              setSheets((prev) => [
-                ...prev,
-                { id, name: `Sheet${nextNum}`, rows: 30, cols: 12, cells: {} },
-              ]);
-              setActiveSheetId(id);
-              setSheetDirty(true);
-            }}
-            onRenameSheet={(id, name) => {
-              setSheets((prev) => prev.map((s) => (s.id === id ? { ...s, name } : s)));
-              setSheetDirty(true);
-            }}
-            onDeleteSheet={(id) => {
-              setSheets((prev) => {
-                const filtered = prev.filter((s) => s.id !== id);
-                if (activeSheetId() === id && filtered.length > 0) {
-                  setActiveSheetId(filtered[0].id);
-                }
-                return filtered;
-              });
-              setSheetDirty(true);
-            }}
-            onUpdateSheet={(updated) => {
-              setSheets((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
-              setSheetDirty(true);
-            }}
-            onSaveRequest={() => void handleSave()}
-          />
+          <Loading fallback={<div class="flex flex-1 items-center justify-center text-xs text-muted-foreground">Loading Sheets…</div>}>
+            <SheetsEditor
+              sheets={sheets()}
+              activeSheetId={activeSheetId()}
+              onSelectSheet={setActiveSheetId}
+              onAddSheet={() => {
+                const id = `sheet-${Date.now()}`;
+                const nextNum = sheets().length + 1;
+                setSheets((prev) => [
+                  ...prev,
+                  { id, name: `Sheet${nextNum}`, rows: 30, cols: 12, cells: {} },
+                ]);
+                setActiveSheetId(id);
+                setSheetDirty(true);
+              }}
+              onRenameSheet={(id, name) => {
+                setSheets((prev) => prev.map((s) => (s.id === id ? { ...s, name } : s)));
+                setSheetDirty(true);
+              }}
+              onDeleteSheet={(id) => {
+                setSheets((prev) => {
+                  const filtered = prev.filter((s) => s.id !== id);
+                  if (activeSheetId() === id && filtered.length > 0) {
+                    setActiveSheetId(filtered[0].id);
+                  }
+                  return filtered;
+                });
+                setSheetDirty(true);
+              }}
+              onUpdateSheet={(updated) => {
+                setSheets((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+                setSheetDirty(true);
+              }}
+              onSaveRequest={() => void handleSave()}
+            />
+          </Loading>
         </Show>
       </div>
 

@@ -18,7 +18,7 @@ minHeight = 600
 centered = true
 maximized = true
 decorated = false
-devTools = true
+devTools = false
 backgroundColor = "#0f1416"
 
 [tool.husk.build]

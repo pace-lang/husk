@@ -48,10 +48,18 @@ fn _boolField(obj: Map<string, JsonValue>, key: string, fallback: bool = false) 
 
 fn _isBinaryOfficeFile(path: string) -> bool {
     let lower = path.toLower()
-    return lower.endsWith(".docx") || lower.endsWith(".xlsx") || lower.endsWith(".xls")
+    return lower.endsWith(".docx") || lower.endsWith(".xlsx") || lower.endsWith(".xls") || lower.endsWith(".pptx")
 }
 
 fn _filtersForKind(kind: string) -> List<HuskFileFilter> {
+    if kind == "slides" {
+        return [
+            HuskFileFilter("Presentations", ["*.pptx", "*.uslides", "*.json"]),
+            HuskFileFilter("PowerPoint", ["*.pptx"]),
+            HuskFileFilter("All Files", ["*"])
+        ]
+    }
+
     if kind == "sheet" {
         return [
             HuskFileFilter("Spreadsheets", ["*.xlsx", "*.xls", "*.csv", "*.tsv", "*.unisheet", "*.json"]),
@@ -130,7 +138,11 @@ fn _registerBindings(p: Husk) -> Unit {
         let title = if kind == "sheet" {
             "Open Spreadsheet"
         } else {
-            "Open Document"
+            if kind == "slides" {
+                "Open Presentation"
+            } else {
+                "Open Document"
+            }
         }
         let pathOpt = p.openFileDialogWithFilters(title, _filtersForKind(kind))
 
@@ -201,7 +213,11 @@ fn _registerBindings(p: Husk) -> Unit {
             if kind == "sheet" {
                 "untitled.xlsx"
             } else {
-                "untitled.html"
+                if kind == "slides" {
+                    "untitled.uslides"
+                } else {
+                    "untitled.html"
+                }
             }
         )
 

@@ -1,15 +1,16 @@
 import { For, Show } from 'solid-js';
-import { Clock, FileText, FolderOpen, Table2, Trash2 } from '~/components/icons';
+import { Clock, FileText, FolderOpen, Presentation, Table2, Trash2 } from '~/components/icons';
 import { Button } from '~/components/ui/button';
-import { DOC_TEMPLATES, type RecentFile, SHEET_TEMPLATES } from '~/lib/storage';
+import { DOC_TEMPLATES, type RecentFile, SHEET_TEMPLATES, SLIDE_TEMPLATE } from '~/lib/storage';
 
 export function HomeView(props: {
   recents: RecentFile[];
   onOpenRecent: (entry: RecentFile) => void;
   onClearRecents: () => void;
-  onOpenFile: (kind: 'doc' | 'sheet') => void;
+  onOpenFile: (kind: 'doc' | 'sheet' | 'slides') => void;
   onPickDocTemplate: (html: string, title: string) => void;
   onPickSheetTemplate: (index: number) => void;
+  onPickSlideTemplate: () => void;
 }) {
   return (
     <div class="flex min-h-0 flex-1 overflow-auto bg-muted/25">
@@ -77,6 +78,19 @@ export function HomeView(props: {
                 </button>
               )}
             </For>
+            <button
+              type="button"
+              onClick={props.onPickSlideTemplate}
+              class="group flex flex-col items-start gap-2 rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-amber-500/50 hover:bg-accent/40"
+            >
+              <div class="flex size-8 items-center justify-center rounded-lg bg-amber-500/15 text-amber-500">
+                <Presentation class="size-4" />
+              </div>
+              <div>
+                <div class="text-sm font-medium text-foreground">{SLIDE_TEMPLATE.title}</div>
+                <div class="text-xs text-muted-foreground">{SLIDE_TEMPLATE.desc}</div>
+              </div>
+            </button>
           </div>
         </section>
 
@@ -113,6 +127,8 @@ export function HomeView(props: {
                   >
                     {entry.kind === 'doc' ? (
                       <FileText class="size-4 shrink-0 text-sky-500" />
+                    ) : entry.kind === 'slides' ? (
+                      <Presentation class="size-4 shrink-0 text-amber-500" />
                     ) : (
                       <Table2 class="size-4 shrink-0 text-emerald-500" />
                     )}

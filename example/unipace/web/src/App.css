@@ -106,4 +106,16 @@
   .unipace-doc-dark img {
     filter: none !important;
   }
+
+  .unipace-print-slide {
+    width: 100vw;
+    height: 100vh;
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .unipace-print-slide:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
 }

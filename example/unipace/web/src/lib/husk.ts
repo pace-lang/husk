@@ -92,7 +92,10 @@ export function pickLocalFile(
       const reader = new FileReader();
       const lower = file.name.toLowerCase();
       const isBinary =
-        lower.endsWith('.docx') || lower.endsWith('.xlsx') || lower.endsWith('.xls');
+        lower.endsWith('.docx') ||
+        lower.endsWith('.xlsx') ||
+        lower.endsWith('.xls') ||
+        lower.endsWith('.pptx');
       reader.onload = () => {
         if (isBinary) {
           resolve({ name: file.name, arrayBuffer: reader.result as ArrayBuffer });

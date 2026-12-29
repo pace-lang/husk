@@ -1,15 +1,39 @@
 import type { SheetTab } from '~/lib/formula';
 
+export type SlideLayout = 'title' | 'content' | 'two-col' | 'blank';
+export type SlideTheme = 'slate' | 'paper' | 'emerald' | 'ocean' | 'sunset';
+
+export interface SlideTextStyle {
+  bold?: boolean;
+  italic?: boolean;
+  align?: 'left' | 'center' | 'right';
+  color?: string;
+}
+
+export interface SlideItem {
+  id: string;
+  title: string;
+  subtitle?: string;
+  body: string;
+  bodyRight?: string;
+  notes?: string;
+  imageUrl?: string;
+  textStyle?: SlideTextStyle;
+  layout: SlideLayout;
+  theme: SlideTheme;
+}
+
 export interface RecentFile {
   path: string;
   name: string;
-  kind: 'doc' | 'sheet';
+  kind: 'doc' | 'sheet' | 'slides';
   openedAt: number;
 }
 
 const RECENTS_KEY = 'unipace:recents';
 const DRAFT_DOC_KEY = 'unipace:draft-doc';
 const DRAFT_SHEETS_KEY = 'unipace:draft-sheets';
+const DRAFT_SLIDES_KEY = 'unipace:draft-slides';
 
 export function loadRecents(): RecentFile[] {
   try {
@@ -87,6 +111,67 @@ export function loadSheetsDraft(): { sheets: SheetTab[]; path: string } | null {
     return null;
   }
 }
+
+export function saveSlidesDraft(slides: SlideItem[], path: string): void {
+  try {
+    localStorage.setItem(
+      DRAFT_SLIDES_KEY,
+      JSON.stringify({ slides, path, savedAt: Date.now() }),
+    );
+  } catch {
+    // ignore
+  }
+}
+
+export function loadSlidesDraft(): { slides: SlideItem[]; path: string } | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_SLIDES_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { slides?: SlideItem[]; path?: string };
+    if (Array.isArray(parsed.slides) && parsed.slides.length > 0) {
+      return { slides: parsed.slides, path: parsed.path ?? '' };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export const DEFAULT_SLIDES: SlideItem[] = [
+  {
+    id: 'slide-1',
+    layout: 'title',
+    theme: 'emerald',
+    title: 'UniPace Slides',
+    subtitle: 'Fast, local-first presentations built with Husk + Solid 2.0',
+    body: '',
+    notes: 'Welcome everyone to the presentation.',
+  },
+  {
+    id: 'slide-2',
+    layout: 'content',
+    theme: 'slate',
+    title: 'Why UniPace?',
+    body: '• 652 KB native Pace binary & 636 KB .deb\n• Zero idle CPU with OS WebKitGTK\n• Docs, Sheets, and Slides in one lightweight suite\n• Local-first files (.docx, .xlsx, .csv, .md, .uslides)',
+    notes: 'Highlight the small package size and fast startup.',
+  },
+  {
+    id: 'slide-3',
+    layout: 'two-col',
+    theme: 'ocean',
+    title: 'Docs vs Sheets vs Slides',
+    body: 'Docs & Sheets\n• Rich text & .docx preview\n• Formula bar & fill handle\n• .xlsx / CSV import & export',
+    bodyRight: 'Slides\n• 16:9 widescreen editor\n• Theme & layout presets\n• Fullscreen Present Mode',
+    notes: 'Walk through each module briefly.',
+  },
+];
+
+export const SLIDE_TEMPLATE = {
+  id: 'pitch-deck',
+  title: 'Slide Deck',
+  desc: '16:9 presentation with themes & notes',
+  slides: (): SlideItem[] => DEFAULT_SLIDES.map((s) => ({ ...s, id: `${s.id}-${Date.now()}` })),
+};
 
 export const DOC_TEMPLATES = [
   {

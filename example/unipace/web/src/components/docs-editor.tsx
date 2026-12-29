@@ -45,7 +45,7 @@ import {
 import { Separator } from '~/components/ui/separator';
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
 import { htmlToMarkdown } from '~/lib/formula';
-import { downloadTextFile } from '~/lib/husk';
+import { downloadBinaryFile, downloadTextFile } from '~/lib/husk';
 
 const BLOCK_OPTIONS = [
   { value: 'P', label: 'Normal' },
@@ -430,6 +430,26 @@ export function DocsEditor(props: {
           >
             <Download class="size-3.5" />
             <span>.md</span>
+          </Button>
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() => {
+              void (async () => {
+                const { exportHtmlToDocx } = await import('~/lib/docx-export');
+                const blob = await exportHtmlToDocx(editorRef?.innerHTML ?? props.content);
+                const buf = await blob.arrayBuffer();
+                const base = (props.fileName ?? 'document').replace(/\.[^.]+$/, '');
+                downloadBinaryFile(
+                  `${base}.docx`,
+                  buf,
+                  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                );
+              })();
+            }}
+          >
+            <Download class="size-3.5" />
+            <span>.docx</span>
           </Button>
           <ToolBtn label="Print / Save PDF" onClick={() => window.print()}>
             <Printer class="size-3.5" />

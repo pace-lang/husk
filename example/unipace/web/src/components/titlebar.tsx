@@ -19,6 +19,7 @@ export function Titlebar(props: {
 }) {
   const modeLabel = () => {
     if (props.activeApp === 'home') return 'Home';
+    if (props.activeApp === 'slides') return 'Slides';
     return props.activeApp === 'docs' ? 'Docs' : 'Sheets';
   };
 
@@ -46,7 +47,9 @@ export function Titlebar(props: {
                 </Button>
               )}
             />
-            <TooltipContent>New {props.activeApp === 'sheets' ? 'sheet' : 'document'} (Ctrl+N)</TooltipContent>
+            <TooltipContent>
+              New {props.activeApp === 'sheets' ? 'sheet' : props.activeApp === 'slides' ? 'deck' : 'document'} (Ctrl+N)
+            </TooltipContent>
           </Tooltip>
           <Tooltip>
             <TooltipTrigger
