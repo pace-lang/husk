@@ -17,7 +17,7 @@ jobs:
 
   native-macos:
     name: Native Shim (macOS WKWebView)
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
       - name: Build native/libhusk_native.a
