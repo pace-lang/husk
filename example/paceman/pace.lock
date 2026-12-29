@@ -2,7 +2,7 @@ version = 1
 
 [packages.husk]
 version = "0.1.0"
-source = "local+.."
+source = "local+../.."
 
 [packages.sqlite]
 version = "1.0.0"
