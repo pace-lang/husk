@@ -43,7 +43,10 @@ export function Titlebar({
   onWindowAction: (action: "minimize" | "toggle_maximize" | "close") => void
 }) {
   return (
-    <header className="relative flex h-10 shrink-0 items-center justify-between border-b bg-card px-2.5 select-none">
+    <header
+      data-husk-drag-region
+      className="relative flex h-10 shrink-0 items-center justify-between border-b bg-card px-2.5 select-none"
+    >
       {/* Left controls */}
       <div className="flex items-center gap-1.5">
         {appMode === "client" && (

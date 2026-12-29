@@ -408,11 +408,13 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker, proxy: Pr
         let doc = json.parseObject(raw)?
         let summary = store.importExportData(doc)?
 
-        return ok(JsonValue.ofObject({
-            "cancelled": JsonValue.ofBool(false),
-            "path": JsonValue.ofString(pathOpt!),
-            "summary": summary
-        }))
+        return ok(JsonValue.ofObject(
+            {
+                "cancelled": JsonValue.ofBool(false),
+                "path": JsonValue.ofString(pathOpt!),
+                "summary": summary
+            }
+        ))
     })
 
     let _ = p.bindString("clipboard_copy", (text: string) -> string => {
@@ -481,20 +483,25 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker, proxy: Pr
         return ok(JsonValue.ofObject({"opened": JsonValue.ofBool(opened)}))
     })
 
-    let _ = p.bindJson("proxy_listListeners", (_params: JsonValue) -> Result<JsonValue, string> => {
-        let listeners = store.listListeners()?
-        let running = proxy.runningIds()
-        var runningJson: List<JsonValue> = []
+    let _ = p.bindJson(
+        "proxy_listListeners",
+        (_params: JsonValue) -> Result<JsonValue, string> => {
+            let listeners = store.listListeners()?
+            let running = proxy.runningIds()
+            var runningJson: List<JsonValue> = []
 
-        for id in running {
-            runningJson.push(JsonValue.ofInt(id))
+            for id in running {
+                runningJson.push(JsonValue.ofInt(id))
+            }
+
+            return ok(JsonValue.ofObject(
+                {
+                    "listeners": JsonValue.ofArray(listeners),
+                    "runningIds": JsonValue.ofArray(runningJson)
+                }
+            ))
         }
-
-        return ok(JsonValue.ofObject({
-            "listeners": JsonValue.ofArray(listeners),
-            "runningIds": JsonValue.ofArray(runningJson)
-        }))
-    })
+    )
 
     let _ = p.bindJson("proxy_saveListener", (params: JsonValue) -> Result<JsonValue, string> => {
         let obj = _asObj(params)
@@ -530,7 +537,11 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker, proxy: Pr
 
         let saved = store.saveListener(
             id,
-            if name.isEmpty { "Local Proxy" } else { name },
+            if name.isEmpty {
+                "Local Proxy"
+            } else {
+                name
+            },
             safeProto,
             listenPort,
             safeHost,
@@ -547,13 +558,16 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker, proxy: Pr
         return ok(saved)
     })
 
-    let _ = p.bindJson("proxy_deleteListener", (params: JsonValue) -> Result<JsonValue, string> => {
-        let obj = _asObj(params)
-        let id = _jsonIntField(obj, "id", 0)
-        proxy.stopListener(id)
-        store.deleteListener(id)?
-        return ok(JsonValue.ofObject({"deleted": JsonValue.ofInt(id)}))
-    })
+    let _ = p.bindJson(
+        "proxy_deleteListener",
+        (params: JsonValue) -> Result<JsonValue, string> => {
+            let obj = _asObj(params)
+            let id = _jsonIntField(obj, "id", 0)
+            proxy.stopListener(id)
+            store.deleteListener(id)?
+            return ok(JsonValue.ofObject({"deleted": JsonValue.ofInt(id)}))
+        }
+    )
 
     let _ = p.bindJson("proxy_startListener", (params: JsonValue) -> Result<JsonValue, string> => {
         let obj = _asObj(params)
@@ -577,14 +591,19 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker, proxy: Pr
             forceStatus
         )?
 
-        return ok(JsonValue.ofObject({"started": JsonValue.ofBool(true), "id": JsonValue.ofInt(id)}))
+        return ok(
+            JsonValue.ofObject({"started": JsonValue.ofBool(true), "id": JsonValue.ofInt(id)})
+        )
     })
 
     let _ = p.bindJson("proxy_stopListener", (params: JsonValue) -> Result<JsonValue, string> => {
         let obj = _asObj(params)
         let id = _jsonIntField(obj, "id", 0)
         proxy.stopListener(id)
-        return ok(JsonValue.ofObject({"stopped": JsonValue.ofBool(true), "id": JsonValue.ofInt(id)}))
+
+        return ok(
+            JsonValue.ofObject({"stopped": JsonValue.ofBool(true), "id": JsonValue.ofInt(id)})
+        )
     })
 
     let _ = p.bindJson("proxy_updateChaos", (params: JsonValue) -> Result<JsonValue, string> => {
@@ -596,7 +615,10 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker, proxy: Pr
 
         store.updateListenerChaos(id, delayMs, dropRatePct, forceStatus)?
         proxy.updateChaos(id, delayMs, dropRatePct, forceStatus)
-        return ok(JsonValue.ofObject({"updated": JsonValue.ofBool(true), "id": JsonValue.ofInt(id)}))
+
+        return ok(
+            JsonValue.ofObject({"updated": JsonValue.ofBool(true), "id": JsonValue.ofInt(id)})
+        )
     })
 
     let _ = p.bindJson("proxy_listEvents", (params: JsonValue) -> Result<JsonValue, string> => {
@@ -638,11 +660,13 @@ fn _registerBindings(p: Husk, store: PacemanStore, worker: HttpWorker, proxy: Pr
         let direction = _jsonStrField(obj, "direction", "c2s")
         let payload = _jsonStrField(obj, "payload", "")
         let isBinaryVal = obj.get("isBinary")
+
         let isBinary = if isBinaryVal != null {
             isBinaryVal!.asBool() ?? false
         } else {
             false
         }
+
         proxy.injectWsFrame(eventId, direction, payload, isBinary)?
         return ok(JsonValue.ofObject({"sent": JsonValue.ofBool(true)}))
     })
@@ -722,6 +746,7 @@ fn main() {
                             let _ = p.hide()
                             return false
                         }
+
                         return true
                     })
                     let _ = p.onClose(() -> Unit => {

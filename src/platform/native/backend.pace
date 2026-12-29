@@ -11,14 +11,19 @@ import husk.platform.native.ffi {
     husk_native_callbacks_free,
     husk_native_callbacks_new,
     husk_native_callbacks_set_before_close,
+    husk_native_callbacks_set_blur,
     husk_native_callbacks_set_closed,
+    husk_native_callbacks_set_focus,
+    husk_native_callbacks_set_move,
     husk_native_callbacks_set_new_window,
+    husk_native_callbacks_set_resize,
     husk_native_callbacks_set_scheme_request,
     husk_native_callbacks_set_script_message,
     husk_native_callbacks_set_title_changed,
     husk_native_can_go_back,
     husk_native_can_go_forward,
     husk_native_center,
+    husk_native_close_dev_tools,
     husk_native_config_free,
     husk_native_config_new,
     husk_native_config_set_background_color,
@@ -41,6 +46,7 @@ import husk.platform.native.ffi {
     husk_native_get_size,
     husk_native_get_title,
     husk_native_get_url,
+    husk_native_get_zoom,
     husk_native_go_back,
     husk_native_go_forward,
     husk_native_hide,
@@ -50,6 +56,7 @@ import husk.platform.native.ffi {
     husk_native_maximize,
     husk_native_minimize,
     husk_native_navigate,
+    husk_native_open_dev_tools,
     husk_native_open_external,
     husk_native_open_file_dialog,
     husk_native_open_files_dialog,
@@ -61,6 +68,7 @@ import husk.platform.native.ffi {
     husk_native_save_file_dialog,
     husk_native_scheme_finish,
     husk_native_scheme_finish_error,
+    husk_native_set_always_on_top,
     husk_native_set_background_color,
     husk_native_set_binding_script,
     husk_native_set_clipboard,
@@ -70,12 +78,16 @@ import husk.platform.native.ffi {
     husk_native_set_icon,
     husk_native_set_max_size,
     husk_native_set_min_size,
+    husk_native_set_opacity,
     husk_native_set_position,
     husk_native_set_resizable,
     husk_native_set_size,
+    husk_native_set_skip_taskbar,
     husk_native_set_title,
     husk_native_set_tray,
+    husk_native_set_zoom,
     husk_native_show,
+    husk_native_start_drag,
     husk_native_stop_loading,
     husk_native_terminate,
     husk_native_unmaximize,
@@ -162,6 +174,46 @@ fn _onBeforeClose(userData: Ptr) -> c_int {
     }
 
     return 1.toI32()
+}
+
+@cfg(os = "macos", os = "windows")
+fn _onResize(userData: Ptr, w: c_int, h: c_int) -> Unit {
+    let id = userData.addr().toI64()
+    let cb = _nativeCallbacksById.get(id)
+
+    if cb != null {
+        cb!.onResize(w.toInt(), h.toInt())
+    }
+}
+
+@cfg(os = "macos", os = "windows")
+fn _onMove(userData: Ptr, x: c_int, y: c_int) -> Unit {
+    let id = userData.addr().toI64()
+    let cb = _nativeCallbacksById.get(id)
+
+    if cb != null {
+        cb!.onMove(x.toInt(), y.toInt())
+    }
+}
+
+@cfg(os = "macos", os = "windows")
+fn _onFocus(userData: Ptr) -> Unit {
+    let id = userData.addr().toI64()
+    let cb = _nativeCallbacksById.get(id)
+
+    if cb != null {
+        cb!.onFocus()
+    }
+}
+
+@cfg(os = "macos", os = "windows")
+fn _onBlur(userData: Ptr) -> Unit {
+    let id = userData.addr().toI64()
+    let cb = _nativeCallbacksById.get(id)
+
+    if cb != null {
+        cb!.onBlur()
+    }
 }
 
 @cfg(os = "macos", os = "windows")
@@ -347,6 +399,10 @@ fn _initNativeWindow(config: HuskConfig, callbacks: HuskBackendCallbacks) -> Res
         husk_native_callbacks_set_closed(cbs, _onClosed)
         husk_native_callbacks_set_before_close(cbs, _onBeforeClose)
         husk_native_callbacks_set_scheme_request(cbs, _onSchemeRequest)
+        husk_native_callbacks_set_resize(cbs, _onResize)
+        husk_native_callbacks_set_move(cbs, _onMove)
+        husk_native_callbacks_set_focus(cbs, _onFocus)
+        husk_native_callbacks_set_blur(cbs, _onBlur)
 
         let win = husk_native_create(cfg, cbs, null)
         husk_native_config_free(cfg)
@@ -484,6 +540,36 @@ class NativeHuskBackend with HuskBackend {
         }
     }
 
+    fn setAlwaysOnTop(enabled: bool) -> Unit {
+        let flag = if enabled {
+            1.toI32()
+        } else {
+            0.toI32()
+        }
+
+        unsafe {
+            husk_native_set_always_on_top(self._handle, flag)
+        }
+    }
+
+    fn setSkipTaskbar(enabled: bool) -> Unit {
+        let flag = if enabled {
+            1.toI32()
+        } else {
+            0.toI32()
+        }
+
+        unsafe {
+            husk_native_set_skip_taskbar(self._handle, flag)
+        }
+    }
+
+    fn setOpacity(opacity: float) -> Unit {
+        unsafe {
+            husk_native_set_opacity(self._handle, opacity)
+        }
+    }
+
     fn maximize() -> Unit {
         unsafe {
             husk_native_maximize(self._handle)
@@ -535,6 +621,12 @@ class NativeHuskBackend with HuskBackend {
     fn focus() -> Unit {
         unsafe {
             husk_native_focus(self._handle)
+        }
+    }
+
+    fn startDrag() -> Unit {
+        unsafe {
+            husk_native_start_drag(self._handle)
         }
     }
 
@@ -635,6 +727,30 @@ class NativeHuskBackend with HuskBackend {
             let s = raw.toString()
             husk_native_free_string(raw)
             return s
+        }
+    }
+
+    fn setZoom(zoom: float) -> Unit {
+        unsafe {
+            husk_native_set_zoom(self._handle, zoom)
+        }
+    }
+
+    fn getZoom() -> float {
+        unsafe {
+            return husk_native_get_zoom(self._handle)
+        }
+    }
+
+    fn openDevTools() -> Unit {
+        unsafe {
+            husk_native_open_dev_tools(self._handle)
+        }
+    }
+
+    fn closeDevTools() -> Unit {
+        unsafe {
+            husk_native_close_dev_tools(self._handle)
         }
     }
 

@@ -64,10 +64,21 @@ export class PacemanStore {
                 "                CREATE TABLE IF NOT EXISTS requests (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    collection_id INTEGER NOT NULL,\n                    name TEXT NOT NULL,\n                    method TEXT NOT NULL,\n                    url TEXT NOT NULL,\n                    headers_json TEXT NOT NULL,\n                    params_json TEXT NOT NULL,\n                    body TEXT NOT NULL,\n                    auth_mode TEXT NOT NULL DEFAULT 'none',\n                    bearer_token TEXT NOT NULL DEFAULT '',\n                    basic_user TEXT NOT NULL DEFAULT '',\n                    basic_pass TEXT NOT NULL DEFAULT '',\n                    updated_at INTEGER NOT NULL,\n                    FOREIGN KEY (collection_id) REFERENCES collections(id) ON DELETE CASCADE\n                )\n                "
             )?
 
-            let _ = self.db.execute("ALTER TABLE requests ADD COLUMN auth_mode TEXT NOT NULL DEFAULT 'none'")
-            let _ = self.db.execute("ALTER TABLE requests ADD COLUMN bearer_token TEXT NOT NULL DEFAULT ''")
-            let _ = self.db.execute("ALTER TABLE requests ADD COLUMN basic_user TEXT NOT NULL DEFAULT ''")
-            let _ = self.db.execute("ALTER TABLE requests ADD COLUMN basic_pass TEXT NOT NULL DEFAULT ''")
+            let _ = self
+                .db
+                .execute("ALTER TABLE requests ADD COLUMN auth_mode TEXT NOT NULL DEFAULT 'none'")
+
+            let _ = self
+                .db
+                .execute("ALTER TABLE requests ADD COLUMN bearer_token TEXT NOT NULL DEFAULT ''")
+
+            let _ = self
+                .db
+                .execute("ALTER TABLE requests ADD COLUMN basic_user TEXT NOT NULL DEFAULT ''")
+
+            let _ = self
+                .db
+                .execute("ALTER TABLE requests ADD COLUMN basic_pass TEXT NOT NULL DEFAULT ''")
 
             self.db.execute(
                 "                CREATE TABLE IF NOT EXISTS history (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    method TEXT NOT NULL,\n                    url TEXT NOT NULL,\n                    status INTEGER NOT NULL,\n                    status_text TEXT NOT NULL,\n                    duration_ms INTEGER NOT NULL,\n                    size_bytes INTEGER NOT NULL,\n                    request_headers_json TEXT NOT NULL,\n                    request_body TEXT NOT NULL,\n                    response_headers_json TEXT NOT NULL,\n                    response_body TEXT NOT NULL,\n                    error_msg TEXT NOT NULL,\n                    created_at INTEGER NOT NULL\n                )\n                "
@@ -408,12 +419,9 @@ export class PacemanStore {
         self.db.transaction(() -> Result<Unit, string> => {
             var colNameToId: Map<string, int> = {}
 
-            self.db.each(
-                "SELECT id, name FROM collections",
-                (row: Row) -> Unit => {
-                    colNameToId[row.text(1).trim().toLower()] = row.int(0)
-                }
-            )?
+            self.db.each("SELECT id, name FROM collections", (row: Row) -> Unit => {
+                colNameToId[row.text(1).trim().toLower()] = row.int(0)
+            })?
 
             var importColMap: Map<int, int> = {}
 
@@ -422,21 +430,25 @@ export class PacemanStore {
 
                 if cObjOpt != null {
                     let cObj = cObjOpt!
+
                     let oldId = if cObj.get("id") != null {
                         cObj.get("id")!.asInt() ?? 0
                     } else {
                         0
                     }
+
                     let rawName = if cObj.get("name") != null {
                         (cObj.get("name")!.asString() ?? "Imported Collection").trim()
                     } else {
                         "Imported Collection"
                     }
+
                     let cname = if rawName.isEmpty {
                         "Imported Collection"
                     } else {
                         rawName
                     }
+
                     let key = cname.toLower()
                     let existingId = colNameToId.get(key)
 
@@ -449,9 +461,11 @@ export class PacemanStore {
                             "INSERT INTO collections (name, created_at) VALUES (?, ?)",
                             [SqlValue.Text(val: cname), SqlValue.Int(val: now)]
                         )?
+
                         let createdId = self.db.lastInsertRowId()
                         colNameToId[key] = createdId
                         importedCollections = importedCollections + 1
+
                         if oldId > 0 {
                             importColMap[oldId] = createdId
                         }
@@ -466,63 +480,75 @@ export class PacemanStore {
 
                 if rObjOpt != null {
                     let rObj = rObjOpt!
+
                     let oldColId = if rObj.get("collectionId") != null {
                         rObj.get("collectionId")!.asInt() ?? 0
                     } else {
                         0
                     }
+
                     let targetColId = importColMap.get(oldColId) ?? defaultColId
+
                     let name = if rObj.get("name") != null {
                         (rObj.get("name")!.asString() ?? "Imported Request").trim()
                     } else {
                         "Imported Request"
                     }
+
                     let method = if rObj.get("method") != null {
                         (rObj.get("method")!.asString() ?? "GET").toUpper()
                     } else {
                         "GET"
                     }
+
                     let url = if rObj.get("url") != null {
                         rObj.get("url")!.asString() ?? ""
                     } else {
                         ""
                     }
 
-                    let dupCount = self.db.scalarIntParams(
-                        "SELECT COUNT(*) FROM requests WHERE collection_id = ? AND method = ? AND url = ? AND name = ?",
-                        [
-                            SqlValue.Int(val: targetColId),
-                            SqlValue.Text(val: method),
-                            SqlValue.Text(val: url),
-                            SqlValue.Text(val: name)
-                        ]
-                    )? ?? 0
+                    let dupCount = self
+                        .db
+                        .scalarIntParams(
+                            "SELECT COUNT(*) FROM requests WHERE collection_id = ? AND method = ? AND url = ? AND name = ?",
+                            [
+                                SqlValue.Int(val: targetColId),
+                                SqlValue.Text(val: method),
+                                SqlValue.Text(val: url),
+                                SqlValue.Text(val: name)
+                            ]
+                        )? ?? 0
 
                     if dupCount > 0 {
                         skippedRequests = skippedRequests + 1
                     } else {
                         let headersJson = json.encode(rObj.get("headers") ?? JsonValue.ofArray([]))
                         let paramsJson = json.encode(rObj.get("params") ?? JsonValue.ofArray([]))
+
                         let body = if rObj.get("body") != null {
                             rObj.get("body")!.asString() ?? ""
                         } else {
                             ""
                         }
+
                         let authMode = if rObj.get("authMode") != null {
                             rObj.get("authMode")!.asString() ?? "none"
                         } else {
                             "none"
                         }
+
                         let bearerToken = if rObj.get("bearerToken") != null {
                             rObj.get("bearerToken")!.asString() ?? ""
                         } else {
                             ""
                         }
+
                         let basicUser = if rObj.get("basicUser") != null {
                             rObj.get("basicUser")!.asString() ?? ""
                         } else {
                             ""
                         }
+
                         let basicPass = if rObj.get("basicPass") != null {
                             rObj.get("basicPass")!.asString() ?? ""
                         } else {
@@ -546,6 +572,7 @@ export class PacemanStore {
                                 SqlValue.Int(val: now)
                             ]
                         )?
+
                         importedRequests = importedRequests + 1
                     }
                 }
@@ -678,25 +705,23 @@ export class PacemanStore {
     fn listListeners() -> Result<List<JsonValue>, string> {
         var items: List<JsonValue> = []
 
-        self
-            .db
-            .each(
-                "SELECT id, name, protocol, listen_port, target_host, target_port, delay_ms, drop_rate_pct, force_status, created_at FROM proxy_listeners ORDER BY id ASC",
-                (row: Row) -> Unit => {
-                    items.push(JsonValue.ofObject({
-                        "id": JsonValue.ofInt(row.int(0)),
-                        "name": JsonValue.ofString(row.text(1)),
-                        "protocol": JsonValue.ofString(row.text(2)),
-                        "listenPort": JsonValue.ofInt(row.int(3)),
-                        "targetHost": JsonValue.ofString(row.text(4)),
-                        "targetPort": JsonValue.ofInt(row.int(5)),
-                        "delayMs": JsonValue.ofInt(row.int(6)),
-                        "dropRatePct": JsonValue.ofInt(row.int(7)),
-                        "forceStatus": JsonValue.ofInt(row.int(8)),
-                        "createdAt": JsonValue.ofInt(row.int(9))
-                    }))
-                }
-            )?
+        self.db.each(
+            "SELECT id, name, protocol, listen_port, target_host, target_port, delay_ms, drop_rate_pct, force_status, created_at FROM proxy_listeners ORDER BY id ASC",
+            (row: Row) -> Unit => {
+                items.push(JsonValue.ofObject({
+                    "id": JsonValue.ofInt(row.int(0)),
+                    "name": JsonValue.ofString(row.text(1)),
+                    "protocol": JsonValue.ofString(row.text(2)),
+                    "listenPort": JsonValue.ofInt(row.int(3)),
+                    "targetHost": JsonValue.ofString(row.text(4)),
+                    "targetPort": JsonValue.ofInt(row.int(5)),
+                    "delayMs": JsonValue.ofInt(row.int(6)),
+                    "dropRatePct": JsonValue.ofInt(row.int(7)),
+                    "forceStatus": JsonValue.ofInt(row.int(8)),
+                    "createdAt": JsonValue.ofInt(row.int(9))
+                }))
+            }
+        )?
 
         return ok(items)
     }
@@ -775,30 +800,26 @@ export class PacemanStore {
         }))
     }
 
-    fn updateListenerChaos(
-        id: int,
-        delayMs: int,
-        dropRatePct: int,
-        forceStatus: int
-    ) -> Result<Unit, string> {
-        let _ = self.db.executeParams(
-            "UPDATE proxy_listeners SET delay_ms = ?, drop_rate_pct = ?, force_status = ? WHERE id = ?",
-            [
-                SqlValue.Int(val: delayMs),
-                SqlValue.Int(val: dropRatePct),
-                SqlValue.Int(val: forceStatus),
-                SqlValue.Int(val: id)
-            ]
-        )?
+    fn updateListenerChaos(id: int, delayMs: int, dropRatePct: int, forceStatus: int) -> Result<Unit, string> {
+        let _ = self
+            .db
+            .executeParams(
+                "UPDATE proxy_listeners SET delay_ms = ?, drop_rate_pct = ?, force_status = ? WHERE id = ?",
+                [
+                    SqlValue.Int(val: delayMs),
+                    SqlValue.Int(val: dropRatePct),
+                    SqlValue.Int(val: forceStatus),
+                    SqlValue.Int(val: id)
+                ]
+            )?
 
         return ok()
     }
 
     fn deleteListener(id: int) -> Result<Unit, string> {
-        let _ = self.db.executeParams(
-            "DELETE FROM proxy_listeners WHERE id = ?",
-            [SqlValue.Int(val: id)]
-        )?
+        let _ = self
+            .db
+            .executeParams("DELETE FROM proxy_listeners WHERE id = ?", [SqlValue.Int(val: id)])?
 
         return ok()
     }

@@ -36,6 +36,12 @@ fn main() {
                 .focus()
                 .setResizable(true)
                 .setDecorated(true)
+                .setAlwaysOnTop(true)
+                .setAlwaysOnTop(false)
+                .setSkipTaskbar(true)
+                .setSkipTaskbar(false)
+                .setOpacity(0.9)
+                .setOpacity(1.0)
                 .setBackgroundColor("#111827")
                 .center()
                 .maximize()
@@ -49,6 +55,14 @@ fn main() {
                 .onTitleChanged((_t: string) -> Unit => {
                 })
                 .onNewWindow((_u: string) -> Unit => {
+                })
+                .onResize((_w: int, _h: int) -> Unit => {
+                })
+                .onMove((_x: int, _y: int) -> Unit => {
+                })
+                .onFocus(() -> Unit => {
+                })
+                .onBlur(() -> Unit => {
                 })
                 .onClose(() -> Unit => {
                     closedCalled = true
@@ -89,6 +103,10 @@ fn main() {
             assert(pos.x >= -10000 && pos.y >= -10000, "getPosition should return coordinates")
             assert(!p.isFullscreen(), "husk should not be fullscreen after setFullscreen(false)")
             let _ = p.isMaximized()
+            let _ = p.setZoom(1.25).setZoom(1.0)
+            let z = p.getZoom()
+            assert(z > 0.0, "getZoom should return positive zoom level")
+            let _ = p.openDevTools().closeDevTools()
             p.evalAsync("1 + 1", (_res: Result<string, string>) -> Unit => {
             })
             let _ = p.getTitle()
@@ -135,6 +153,7 @@ fn main() {
                 "closed husk confirmDialog should return false"
             )
             assert(p.getClipboard() == null, "closed husk getClipboard should return null")
+            assert(p.getZoom() == 1.0, "closed husk getZoom should return 1.0")
             match p.eval("1 + 1") {
                 ok(_) => assert(false, "closed husk eval should return error")
                 error(e) => assert(e.contains("closed"), "closed eval error should mention closed")

@@ -96,6 +96,43 @@ export extension HuskWindowExt on Husk {
         return self
     }
 
+    /// Keeps the window above other normal windows when `enabled` is `true`.
+    fn setAlwaysOnTop(enabled: bool) -> Husk {
+        if !self.isClosed() {
+            self._backend.setAlwaysOnTop(enabled)
+        }
+
+        return self
+    }
+
+    /// Hides the window from the OS taskbar / window list when `enabled` is `true`.
+    fn setSkipTaskbar(enabled: bool) -> Husk {
+        if !self.isClosed() {
+            self._backend.setSkipTaskbar(enabled)
+        }
+
+        return self
+    }
+
+    /// Sets the window opacity in `[0.0, 1.0]`.
+    fn setOpacity(opacity: float) -> Husk {
+        if !self.isClosed() {
+            let clamped = if opacity < 0.0 {
+                0.0
+            } else {
+                if opacity > 1.0 {
+                    1.0
+                } else {
+                    opacity
+                }
+            }
+
+            self._backend.setOpacity(clamped)
+        }
+
+        return self
+    }
+
     /// Maximizes the window.
     fn maximize() -> Husk {
         if !self.isClosed() {
@@ -163,6 +200,15 @@ export extension HuskWindowExt on Husk {
     fn focus() -> Husk {
         if !self.isClosed() {
             self._backend.focus()
+        }
+
+        return self
+    }
+
+    /// Begins an interactive window move drag (useful for custom frameless titlebars).
+    fn startDrag() -> Husk {
+        if !self.isClosed() {
+            self._backend.startDrag()
         }
 
         return self
@@ -297,5 +343,47 @@ export extension HuskWindowExt on Husk {
         }
 
         return self._backend.getUrl()
+    }
+
+    /// Sets the WebView page zoom level (e.g. `1.0` for 100%, `1.25` for 125%).
+    fn setZoom(zoom: float) -> Husk {
+        if !self.isClosed() {
+            let clamped = if zoom < 0.1 {
+                0.1
+            } else {
+                zoom
+            }
+
+            self._backend.setZoom(clamped)
+        }
+
+        return self
+    }
+
+    /// Returns the current WebView page zoom level (`1.0` when closed).
+    fn getZoom() -> float {
+        if self.isClosed() {
+            return 1.0
+        }
+
+        return self._backend.getZoom()
+    }
+
+    /// Opens the WebView developer tools inspector (if enabled in `HuskConfig`).
+    fn openDevTools() -> Husk {
+        if !self.isClosed() {
+            self._backend.openDevTools()
+        }
+
+        return self
+    }
+
+    /// Closes the WebView developer tools inspector.
+    fn closeDevTools() -> Husk {
+        if !self.isClosed() {
+            self._backend.closeDevTools()
+        }
+
+        return self
     }
 }

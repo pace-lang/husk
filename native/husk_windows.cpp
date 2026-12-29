@@ -120,8 +120,32 @@ static LRESULT CALLBACK husk_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
     if (!win) return DefWindowProcW(hwnd, msg, wParam, lParam);
 
     switch (msg) {
-        case WM_SIZE:
+        case WM_SIZE: {
             resize_webview(win);
+            if (win->callbacks.on_resize) {
+                win->callbacks.on_resize(
+                    win->callbacks.user_data,
+                    static_cast<int32_t>(LOWORD(lParam)),
+                    static_cast<int32_t>(HIWORD(lParam))
+                );
+            }
+            return 0;
+        }
+        case WM_MOVE: {
+            if (win->callbacks.on_move) {
+                win->callbacks.on_move(
+                    win->callbacks.user_data,
+                    static_cast<int32_t>(static_cast<short>(LOWORD(lParam))),
+                    static_cast<int32_t>(static_cast<short>(HIWORD(lParam)))
+                );
+            }
+            return 0;
+        }
+        case WM_SETFOCUS:
+            if (win->callbacks.on_focus) win->callbacks.on_focus(win->callbacks.user_data);
+            return 0;
+        case WM_KILLFOCUS:
+            if (win->callbacks.on_blur) win->callbacks.on_blur(win->callbacks.user_data);
             return 0;
         case WM_GETMINMAXINFO: {
             auto* mmi = reinterpret_cast<MINMAXINFO*>(lParam);
@@ -249,6 +273,22 @@ HuskNativeCallbacks* husk_native_callbacks_new(void* user_data) {
 
 void husk_native_callbacks_free(HuskNativeCallbacks* cbs) {
     std::free(cbs);
+}
+
+void husk_native_callbacks_set_resize(HuskNativeCallbacks* cbs, HuskResizeFn fn) {
+    if (cbs) cbs->on_resize = fn;
+}
+
+void husk_native_callbacks_set_move(HuskNativeCallbacks* cbs, HuskMoveFn fn) {
+    if (cbs) cbs->on_move = fn;
+}
+
+void husk_native_callbacks_set_focus(HuskNativeCallbacks* cbs, HuskFocusFn fn) {
+    if (cbs) cbs->on_focus = fn;
+}
+
+void husk_native_callbacks_set_blur(HuskNativeCallbacks* cbs, HuskBlurFn fn) {
+    if (cbs) cbs->on_blur = fn;
 }
 
 void husk_native_callbacks_set_script_message(HuskNativeCallbacks* cbs, HuskScriptMessageFn fn) {
@@ -737,6 +777,67 @@ void husk_native_go_forward(HuskNativeWindow* win) {
 
 void husk_native_stop_loading(HuskNativeWindow* win) {
     if (win && !win->closed && win->webview) win->webview->Stop();
+}
+
+void husk_native_set_always_on_top(HuskNativeWindow* win, int32_t enabled) {
+    if (!win || win->closed || !win->hwnd) return;
+    SetWindowPos(
+        win->hwnd,
+        enabled ? HWND_TOPMOST : HWND_NOTOPMOST,
+        0, 0, 0, 0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+    );
+}
+
+void husk_native_set_skip_taskbar(HuskNativeWindow* win, int32_t enabled) {
+    if (!win || win->closed || !win->hwnd) return;
+    LONG_PTR ex = GetWindowLongPtrW(win->hwnd, GWL_EXSTYLE);
+    if (enabled) {
+        ex = (ex | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW;
+    } else {
+        ex = (ex & ~WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW;
+    }
+    SetWindowLongPtrW(win->hwnd, GWL_EXSTYLE, ex);
+}
+
+void husk_native_set_opacity(HuskNativeWindow* win, double opacity) {
+    if (!win || win->closed || !win->hwnd) return;
+    LONG_PTR ex = GetWindowLongPtrW(win->hwnd, GWL_EXSTYLE);
+    if (opacity < 1.0) {
+        SetWindowLongPtrW(win->hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+        SetLayeredWindowAttributes(win->hwnd, 0, static_cast<BYTE>(opacity * 255.0), LWA_ALPHA);
+    } else {
+        SetWindowLongPtrW(win->hwnd, GWL_EXSTYLE, ex & ~WS_EX_LAYERED);
+    }
+}
+
+void husk_native_start_drag(HuskNativeWindow* win) {
+    if (!win || win->closed || !win->hwnd) return;
+    ReleaseCapture();
+    SendMessageW(win->hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+}
+
+void husk_native_set_zoom(HuskNativeWindow* win, double zoom) {
+    if (win && !win->closed && win->controller) {
+        win->controller->put_ZoomFactor(zoom);
+    }
+}
+
+double husk_native_get_zoom(HuskNativeWindow* win) {
+    if (!win || win->closed || !win->controller) return 1.0;
+    double z = 1.0;
+    win->controller->get_ZoomFactor(&z);
+    return z;
+}
+
+void husk_native_open_dev_tools(HuskNativeWindow* win) {
+    if (win && !win->closed && win->webview) {
+        win->webview->OpenDevToolsWindow();
+    }
+}
+
+void husk_native_close_dev_tools(HuskNativeWindow* win) {
+    (void)win;
 }
 
 int32_t husk_native_can_go_back(HuskNativeWindow* win) {

@@ -137,6 +137,44 @@ static NSString* husk_extract_query(NSURL* url) {
     if (self.owner) self.owner->fullscreen = 0;
 }
 
+- (void)windowDidResize:(NSNotification*)notification {
+    (void)notification;
+    if (self.owner && self.owner->callbacks.on_resize) {
+        NSRect f = self.owner->window.frame;
+        self.owner->callbacks.on_resize(
+            self.owner->callbacks.user_data,
+            (int32_t)f.size.width,
+            (int32_t)f.size.height
+        );
+    }
+}
+
+- (void)windowDidMove:(NSNotification*)notification {
+    (void)notification;
+    if (self.owner && self.owner->callbacks.on_move) {
+        NSRect f = self.owner->window.frame;
+        self.owner->callbacks.on_move(
+            self.owner->callbacks.user_data,
+            (int32_t)f.origin.x,
+            (int32_t)f.origin.y
+        );
+    }
+}
+
+- (void)windowDidBecomeKey:(NSNotification*)notification {
+    (void)notification;
+    if (self.owner && self.owner->callbacks.on_focus) {
+        self.owner->callbacks.on_focus(self.owner->callbacks.user_data);
+    }
+}
+
+- (void)windowDidResignKey:(NSNotification*)notification {
+    (void)notification;
+    if (self.owner && self.owner->callbacks.on_blur) {
+        self.owner->callbacks.on_blur(self.owner->callbacks.user_data);
+    }
+}
+
 - (void)observeValueForKeyPath:(NSString*)keyPath
                       ofObject:(id)object
                         change:(NSDictionary<NSKeyValueChangeKey, id>*)change
@@ -342,6 +380,22 @@ void husk_native_callbacks_set_before_close(HuskNativeCallbacks* cbs, HuskBefore
 
 void husk_native_callbacks_set_scheme_request(HuskNativeCallbacks* cbs, HuskSchemeRequestFn fn) {
     if (cbs) cbs->on_scheme_request = fn;
+}
+
+void husk_native_callbacks_set_resize(HuskNativeCallbacks* cbs, HuskResizeFn fn) {
+    if (cbs) cbs->on_resize = fn;
+}
+
+void husk_native_callbacks_set_move(HuskNativeCallbacks* cbs, HuskMoveFn fn) {
+    if (cbs) cbs->on_move = fn;
+}
+
+void husk_native_callbacks_set_focus(HuskNativeCallbacks* cbs, HuskFocusFn fn) {
+    if (cbs) cbs->on_focus = fn;
+}
+
+void husk_native_callbacks_set_blur(HuskNativeCallbacks* cbs, HuskBlurFn fn) {
+    if (cbs) cbs->on_blur = fn;
 }
 
 // ---------------------------------------------------------------------------
@@ -633,6 +687,52 @@ void husk_native_focus(HuskNativeWindow* win) {
     if (!win || win->closed) return;
     [NSApp activateIgnoringOtherApps:YES];
     [win->window makeKeyAndOrderFront:nil];
+}
+
+void husk_native_set_always_on_top(HuskNativeWindow* win, int32_t enabled) {
+    if (!win || win->closed) return;
+    win->window.level = enabled ? NSFloatingWindowLevel : NSNormalWindowLevel;
+}
+
+void husk_native_set_skip_taskbar(HuskNativeWindow* win, int32_t enabled) {
+    (void)win;
+    (void)enabled;
+}
+
+void husk_native_set_opacity(HuskNativeWindow* win, double opacity) {
+    if (!win || win->closed) return;
+    win->window.alphaValue = (CGFloat)opacity;
+}
+
+void husk_native_start_drag(HuskNativeWindow* win) {
+    if (!win || win->closed) return;
+    NSEvent* ev = [NSApp currentEvent];
+    if (ev) {
+        [win->window performWindowDragWithEvent:ev];
+    }
+}
+
+void husk_native_set_zoom(HuskNativeWindow* win, double zoom) {
+    if (!win || win->closed) return;
+    if (@available(macOS 11.0, *)) {
+        win->webview.pageZoom = (CGFloat)zoom;
+    }
+}
+
+double husk_native_get_zoom(HuskNativeWindow* win) {
+    if (!win || win->closed) return 1.0;
+    if (@available(macOS 11.0, *)) {
+        return (double)win->webview.pageZoom;
+    }
+    return 1.0;
+}
+
+void husk_native_open_dev_tools(HuskNativeWindow* win) {
+    (void)win;
+}
+
+void husk_native_close_dev_tools(HuskNativeWindow* win) {
+    (void)win;
 }
 
 int32_t husk_native_is_maximized(HuskNativeWindow* win) {

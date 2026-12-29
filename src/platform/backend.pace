@@ -12,6 +12,10 @@ export class HuskBackendCallbacks {
     var onBeforeClose: () -> bool
     var onSchemeRequest: (HuskSchemeRequest) -> Result<HuskAsset, string>
     var onNavigationStarted: () -> Unit
+    var onResize: (int, int) -> Unit
+    var onMove: (int, int) -> Unit
+    var onFocus: () -> Unit
+    var onBlur: () -> Unit
 
     fn init(
         onScriptMessage: (string) -> Unit,
@@ -21,6 +25,14 @@ export class HuskBackendCallbacks {
         onSchemeRequest: (HuskSchemeRequest) -> Result<HuskAsset, string>,
         onBeforeClose: () -> bool = () -> bool => true,
         onNavigationStarted: () -> Unit = () -> Unit => {
+        },
+        onResize: (int, int) -> Unit = (_w: int, _h: int) -> Unit => {
+        },
+        onMove: (int, int) -> Unit = (_x: int, _y: int) -> Unit => {
+        },
+        onFocus: () -> Unit = () -> Unit => {
+        },
+        onBlur: () -> Unit = () -> Unit => {
         }
     ) {
         self.onScriptMessage = onScriptMessage
@@ -30,6 +42,10 @@ export class HuskBackendCallbacks {
         self.onBeforeClose = onBeforeClose
         self.onSchemeRequest = onSchemeRequest
         self.onNavigationStarted = onNavigationStarted
+        self.onResize = onResize
+        self.onMove = onMove
+        self.onFocus = onFocus
+        self.onBlur = onBlur
     }
 }
 
@@ -49,6 +65,9 @@ export trait HuskBackend {
     fn setResizable(resizable: bool) -> Unit
     fn setDecorated(decorated: bool) -> Unit
     fn setIcon(path: string) -> Unit
+    fn setAlwaysOnTop(enabled: bool) -> Unit
+    fn setSkipTaskbar(enabled: bool) -> Unit
+    fn setOpacity(opacity: float) -> Unit
     fn maximize() -> Unit
     fn unmaximize() -> Unit
     fn minimize() -> Unit
@@ -57,6 +76,7 @@ export trait HuskBackend {
     fn show() -> Unit
     fn hide() -> Unit
     fn focus() -> Unit
+    fn startDrag() -> Unit
     fn isMaximized() -> bool
     fn isFullscreen() -> bool
     fn setBackgroundColor(color: string) -> Unit
@@ -71,6 +91,10 @@ export trait HuskBackend {
     fn canGoForward() -> bool
     fn getTitle() -> string
     fn getUrl() -> string
+    fn setZoom(zoom: float) -> Unit
+    fn getZoom() -> float
+    fn openDevTools() -> Unit
+    fn closeDevTools() -> Unit
     fn eval(js: string) -> Result<Unit, string>
     fn addInitScript(js: string) -> Unit
     fn setBindingScript(js: string) -> Unit

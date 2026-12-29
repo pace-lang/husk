@@ -11,7 +11,7 @@ import std.ws { WebSocket, WsMessage, wsAcceptKey }
 let _HEX_CHARS = "0123456789ABCDEF"
 
 fn _byteToHex(b: int) -> string {
-    let hi = (b >> 4) & 15
+    let hi = b >> 4 & 15
     let lo = b & 15
     return "${_HEX_CHARS.slice(hi, hi + 1)}${_HEX_CHARS.slice(lo, lo + 1)}"
 }
@@ -19,6 +19,7 @@ fn _byteToHex(b: int) -> string {
 /// Formats up to `maxBytes` of `raw` as a spaced hex dump (`48 65 6C 6C 6F ...`).
 export fn formatHexPreview(raw: string, maxBytes: int = 256) -> string {
     let total = raw.byteLen
+
     let limit = if total < maxBytes {
         total
     } else {
@@ -115,6 +116,7 @@ fn _readHttpRequest(conn: TcpStream) -> Result<_ParsedHttpReq, string> {
     }
 
     let reqParts = lines[0].trim().split(" ")
+
     let method = if reqParts.len > 0 {
         reqParts[0].toUpper()
     } else {
@@ -322,7 +324,7 @@ fn _shouldDrop(listenerId: int, dropRatePct: int) -> bool {
 
     let n = (_state.seq.get(listenerId) ?? 0) + 1
     _state.seq[listenerId] = n
-    let bucket = (n * 37) % 100
+    let bucket = n * 37 % 100
     return bucket < dropRatePct
 }
 
@@ -523,6 +525,7 @@ fn _handleHttpConn(
         }
 
         let upstreamUrl = "ws://${targetHost}:${targetPort}${req.path}"
+
         let upstreamWs = match WebSocket.connect(upstreamUrl, {}, 5000) {
             ok(ws) => ws
             error(errMsg) => {
@@ -567,6 +570,7 @@ fn _handleHttpConn(
         let _ = conn.sendAll(handshake)
 
         let clientWs = WebSocket(conn, null, false, "")
+
         let eventId = _recordEvent(
             store,
             listenerId,
@@ -604,7 +608,7 @@ fn _handleHttpConn(
             _state.wsTunnels[eventId] = pair
         }
 
-        while pair.active && (_state.running.get(listenerId) ?? false) {
+        while pair.active && _state.running.get(listenerId) ?? false {
             var progressed = false
 
             match clientWs.recvFrame(80) {
@@ -616,9 +620,11 @@ fn _handleHttpConn(
                         pair.active = false
                     } else {
                         let cChaos = _getChaos(listenerId)
+
                         if cChaos.delayMs > 0 {
                             time.sleep(cChaos.delayMs)
                         }
+
                         if !_shouldDrop(listenerId, cChaos.dropRatePct) {
                             if msg.isBinary() {
                                 let _ = upstreamWs.sendBinary(msg.text)
@@ -627,6 +633,7 @@ fn _handleHttpConn(
                                     let _ = upstreamWs.send(msg.text)
                                 }
                             }
+
                             _recordAndEmitWsFrame(store, eventId, "c2s", msg.opcode, msg.text)
                         }
                     }
@@ -654,6 +661,7 @@ fn _handleHttpConn(
                                 let _ = clientWs.send(msg.text)
                             }
                         }
+
                         _recordAndEmitWsFrame(store, eventId, "s2c", msg.opcode, msg.text)
                     }
                 }
@@ -699,7 +707,19 @@ fn _handleHttpConn(
             errMsg
         )
 
-        _emitSummary(eventId, listenerId, "http", req.method, req.path, targetBase, 0, dur, 0, errMsg)
+        _emitSummary(
+            eventId,
+            listenerId,
+            "http",
+            req.method,
+            req.path,
+            targetBase,
+            0,
+            dur,
+            0,
+            errMsg
+        )
+
         conn.close()
         return
     }
@@ -708,6 +728,7 @@ fn _handleHttpConn(
         let code = chaos.forceStatus
         let statusText = _statusTextFor(code)
         let forcedBody = "{\"chaos\":true,\"status\":${code},\"message\":\"Injected by Paceman rule\"}"
+
         let forcedHeaders: Map<string, string> = {
             "Content-Type": "application/json",
             "X-Paceman-Chaos": "forced-status"
@@ -758,7 +779,6 @@ fn _handleHttpConn(
             _writeHttpHeadersResponse(conn, res.status, res.statusText, res.headers, res.body)
             let dur = time.elapsed(startMs)
             let resHeadersJson = json.encode(_headersJsonFromHttpHeaders(res.headers))
-
             let eventId = _recordEvent(
                 store,
                 listenerId,
@@ -776,7 +796,6 @@ fn _handleHttpConn(
                 formatHexPreview(res.body),
                 ""
             )
-
             _emitSummary(
                 eventId,
                 listenerId,
@@ -795,7 +814,6 @@ fn _handleHttpConn(
             let errHeaders: Map<string, string> = {"Content-Type": "application/json"}
             _writeHttpResponse(conn, 502, "Bad Gateway", errHeaders, errBody)
             let dur = time.elapsed(startMs)
-
             let eventId = _recordEvent(
                 store,
                 listenerId,
@@ -813,7 +831,6 @@ fn _handleHttpConn(
                 formatHexPreview(errBody),
                 errMsg
             )
-
             _emitSummary(
                 eventId,
                 listenerId,
@@ -894,24 +911,18 @@ fn _handleTcpConn(
             if !reqData.isEmpty {
                 let _ = upstream.sendAll(reqData)
             }
-
             let resData = upstream.recv(16384, 3000) catch => ""
-
             if !resData.isEmpty {
                 let _ = conn.sendAll(resData)
             }
-
             upstream.close()
             let dur = time.elapsed(startMs)
             let totalBytes = reqData.byteLen + resData.byteLen
-            let hex = formatHexPreview(
-                if !resData.isEmpty {
-                    resData
-                } else {
-                    reqData
-                }
-            )
-
+            let hex = formatHexPreview(if !resData.isEmpty {
+                resData
+            } else {
+                reqData
+            })
             let eventId = _recordEvent(
                 store,
                 listenerId,
@@ -929,7 +940,6 @@ fn _handleTcpConn(
                 hex,
                 ""
             )
-
             _emitSummary(
                 eventId,
                 listenerId,
@@ -945,7 +955,6 @@ fn _handleTcpConn(
         }
         error(errMsg) => {
             let dur = time.elapsed(startMs)
-
             let eventId = _recordEvent(
                 store,
                 listenerId,
@@ -963,7 +972,6 @@ fn _handleTcpConn(
                 formatHexPreview(reqData),
                 errMsg
             )
-
             _emitSummary(
                 eventId,
                 listenerId,
@@ -1032,17 +1040,15 @@ actor ProxyListenerActor {
                     ok(pkt) => {
                         let startMs = time.monotonicMs()
                         let chaos = _getChaos(listenerId)
-
                         if chaos.delayMs > 0 {
                             time.sleep(chaos.delayMs)
                         }
-
                         let dropped = _shouldDrop(listenerId, chaos.dropRatePct)
-
                         if dropped {
                             let dur = time.elapsed(startMs)
                             let errMsg = "UDP packet dropped by chaos rule (${chaos.dropRatePct}%)"
                             let hex = formatHexPreview(pkt.data)
+
                             let eventId = _recordEvent(
                                 storeOpt,
                                 listenerId,
@@ -1060,6 +1066,7 @@ actor ProxyListenerActor {
                                 hex,
                                 errMsg
                             )
+
                             _emitSummary(
                                 eventId,
                                 listenerId,
@@ -1074,6 +1081,7 @@ actor ProxyListenerActor {
                             )
                         } else {
                             var replyData = ""
+
                             match UdpSocket.bind("0.0.0.0", 0) {
                                 ok(upSock) => {
                                     let _ = upSock.sendTo(pkt.data, targetHost, targetPort)
@@ -1090,15 +1098,16 @@ actor ProxyListenerActor {
                                 error(_) => {
                                 }
                             }
+
                             let dur = time.elapsed(startMs)
                             let totalBytes = pkt.data.byteLen + replyData.byteLen
-                            let hex = formatHexPreview(
-                                if !replyData.isEmpty {
-                                    replyData
-                                } else {
-                                    pkt.data
-                                }
-                            )
+
+                            let hex = formatHexPreview(if !replyData.isEmpty {
+                                replyData
+                            } else {
+                                pkt.data
+                            })
+
                             let eventId = _recordEvent(
                                 storeOpt,
                                 listenerId,
@@ -1116,6 +1125,7 @@ actor ProxyListenerActor {
                                 hex,
                                 ""
                             )
+
                             _emitSummary(
                                 eventId,
                                 listenerId,
@@ -1214,6 +1224,7 @@ export class ProxyManager {
         }
 
         let pair = pairOpt!
+
         let opcode = if isBinary {
             2
         } else {
@@ -1280,6 +1291,7 @@ export class ProxyManager {
 
         let worker = ProxyListenerActor()
         self._actors[listenerId] = worker
+
         let host = if targetHost.trim().isEmpty {
             "127.0.0.1"
         } else {

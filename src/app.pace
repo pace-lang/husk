@@ -74,6 +74,26 @@ fn _handleScriptMessage(p: Husk, msgText: string) -> Unit {
 
                 return
             }
+            let dragVal = obj.get("__drag")
+            if dragVal != null && (dragVal!.asBool() ?? false) {
+                if !p.isClosed() {
+                    p._backend.startDrag()
+                }
+
+                return
+            }
+            let toggleMaxVal = obj.get("__toggleMaximize")
+            if toggleMaxVal != null && (toggleMaxVal!.asBool() ?? false) {
+                if !p.isClosed() {
+                    if p._backend.isMaximized() {
+                        p._backend.unmaximize()
+                    } else {
+                        p._backend.maximize()
+                    }
+                }
+
+                return
+            }
             let idVal = obj.get("id")
             let methodVal = obj.get("method")
             if idVal == null || methodVal == null {
@@ -133,6 +153,10 @@ export class Husk {
     var _onBeforeCloseCb: (() -> bool)?
     var _onTitleCb: ((string) -> Unit)?
     var _onNewWindowCb: ((string) -> Unit)?
+    var _onResizeCb: ((int, int) -> Unit)?
+    var _onMoveCb: ((int, int) -> Unit)?
+    var _onFocusCb: (() -> Unit)?
+    var _onBlurCb: (() -> Unit)?
 
     fn init(id: int, backend: dyn HuskBackend) {
         self._id = id
@@ -148,6 +172,10 @@ export class Husk {
         self._onBeforeCloseCb = null
         self._onTitleCb = null
         self._onNewWindowCb = null
+        self._onResizeCb = null
+        self._onMoveCb = null
+        self._onFocusCb = null
+        self._onBlurCb = null
     }
 
     /// Creates a new `Husk` desktop window using `config` and the default OS backend.
@@ -206,6 +234,10 @@ export class Husk {
                     p._closed = true
                     p._onCloseCb = null
                     p._onBeforeCloseCb = null
+                    p._onResizeCb = null
+                    p._onMoveCb = null
+                    p._onFocusCb = null
+                    p._onBlurCb = null
                     p._handlers = {}
                     p._asyncHandlers = {}
                     p._evalCallbacks = {}
@@ -274,6 +306,38 @@ export class Husk {
                         }
                     }
                 }
+            },
+            (w: int, h: int) -> Unit => {
+                let pOpt = _registry.husks.get(huskId)
+
+                if pOpt != null && pOpt!._onResizeCb != null {
+                    let cb = pOpt!._onResizeCb!
+                    cb(w, h)
+                }
+            },
+            (x: int, y: int) -> Unit => {
+                let pOpt = _registry.husks.get(huskId)
+
+                if pOpt != null && pOpt!._onMoveCb != null {
+                    let cb = pOpt!._onMoveCb!
+                    cb(x, y)
+                }
+            },
+            () -> Unit => {
+                let pOpt = _registry.husks.get(huskId)
+
+                if pOpt != null && pOpt!._onFocusCb != null {
+                    let cb = pOpt!._onFocusCb!
+                    cb()
+                }
+            },
+            () -> Unit => {
+                let pOpt = _registry.husks.get(huskId)
+
+                if pOpt != null && pOpt!._onBlurCb != null {
+                    let cb = pOpt!._onBlurCb!
+                    cb()
+                }
             }
         )
 
@@ -330,6 +394,30 @@ export class Husk {
     /// Registers a callback invoked when the page requests a new window/external link (`target="_blank"`).
     fn onNewWindow(handler: (string) -> Unit) -> Husk {
         self._onNewWindowCb = handler
+        return self
+    }
+
+    /// Registers a callback invoked when the window is resized.
+    fn onResize(handler: (int, int) -> Unit) -> Husk {
+        self._onResizeCb = handler
+        return self
+    }
+
+    /// Registers a callback invoked when the window is moved.
+    fn onMove(handler: (int, int) -> Unit) -> Husk {
+        self._onMoveCb = handler
+        return self
+    }
+
+    /// Registers a callback invoked when the window gains input focus.
+    fn onFocus(handler: () -> Unit) -> Husk {
+        self._onFocusCb = handler
+        return self
+    }
+
+    /// Registers a callback invoked when the window loses input focus.
+    fn onBlur(handler: () -> Unit) -> Husk {
+        self._onBlurCb = handler
         return self
     }
 

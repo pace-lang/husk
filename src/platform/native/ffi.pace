@@ -35,6 +35,10 @@ export extern "C" {
         cbs: Ptr,
         fnPtr: (Ptr, Ptr, CStr, CStr, CStr, CStr) -> Unit
     ) -> Unit
+    fn husk_native_callbacks_set_resize(cbs: Ptr, fnPtr: (Ptr, c_int, c_int) -> Unit) -> Unit
+    fn husk_native_callbacks_set_move(cbs: Ptr, fnPtr: (Ptr, c_int, c_int) -> Unit) -> Unit
+    fn husk_native_callbacks_set_focus(cbs: Ptr, fnPtr: (Ptr) -> Unit) -> Unit
+    fn husk_native_callbacks_set_blur(cbs: Ptr, fnPtr: (Ptr) -> Unit) -> Unit
     fn husk_native_create(config: Ptr, callbacks: Ptr, outError: Ptr) -> Ptr
     fn husk_native_destroy(win: Ptr) -> Unit
     fn husk_native_run_loop(win: Ptr) -> Unit
@@ -52,6 +56,9 @@ export extern "C" {
     fn husk_native_set_resizable(win: Ptr, resizable: c_int) -> Unit
     fn husk_native_set_decorated(win: Ptr, decorated: c_int) -> Unit
     fn husk_native_set_icon(win: Ptr, path: CStr) -> Unit
+    fn husk_native_set_always_on_top(win: Ptr, enabled: c_int) -> Unit
+    fn husk_native_set_skip_taskbar(win: Ptr, enabled: c_int) -> Unit
+    fn husk_native_set_opacity(win: Ptr, opacity: float) -> Unit
     fn husk_native_maximize(win: Ptr) -> Unit
     fn husk_native_unmaximize(win: Ptr) -> Unit
     fn husk_native_minimize(win: Ptr) -> Unit
@@ -60,6 +67,7 @@ export extern "C" {
     fn husk_native_show(win: Ptr) -> Unit
     fn husk_native_hide(win: Ptr) -> Unit
     fn husk_native_focus(win: Ptr) -> Unit
+    fn husk_native_start_drag(win: Ptr) -> Unit
     fn husk_native_is_maximized(win: Ptr) -> c_int
     fn husk_native_is_fullscreen(win: Ptr) -> c_int
     fn husk_native_set_background_color(win: Ptr, hexColor: CStr) -> Unit
@@ -74,6 +82,10 @@ export extern "C" {
     fn husk_native_can_go_forward(win: Ptr) -> c_int
     fn husk_native_get_title(win: Ptr) -> CStr
     fn husk_native_get_url(win: Ptr) -> CStr
+    fn husk_native_set_zoom(win: Ptr, zoom: float) -> Unit
+    fn husk_native_get_zoom(win: Ptr) -> float
+    fn husk_native_open_dev_tools(win: Ptr) -> Unit
+    fn husk_native_close_dev_tools(win: Ptr) -> Unit
     fn husk_native_eval(win: Ptr, js: CStr) -> c_int
     fn husk_native_add_init_script(win: Ptr, js: CStr) -> Unit
     fn husk_native_set_binding_script(win: Ptr, js: CStr) -> Unit
@@ -142,6 +154,10 @@ export extern "C" {
         cbs: Ptr,
         fnPtr: (Ptr, Ptr, CStr, CStr, CStr, CStr) -> Unit
     ) -> Unit
+    fn husk_native_callbacks_set_resize(cbs: Ptr, fnPtr: (Ptr, c_int, c_int) -> Unit) -> Unit
+    fn husk_native_callbacks_set_move(cbs: Ptr, fnPtr: (Ptr, c_int, c_int) -> Unit) -> Unit
+    fn husk_native_callbacks_set_focus(cbs: Ptr, fnPtr: (Ptr) -> Unit) -> Unit
+    fn husk_native_callbacks_set_blur(cbs: Ptr, fnPtr: (Ptr) -> Unit) -> Unit
     fn husk_native_create(config: Ptr, callbacks: Ptr, outError: Ptr) -> Ptr
     fn husk_native_destroy(win: Ptr) -> Unit
     fn husk_native_run_loop(win: Ptr) -> Unit
@@ -159,6 +175,9 @@ export extern "C" {
     fn husk_native_set_resizable(win: Ptr, resizable: c_int) -> Unit
     fn husk_native_set_decorated(win: Ptr, decorated: c_int) -> Unit
     fn husk_native_set_icon(win: Ptr, path: CStr) -> Unit
+    fn husk_native_set_always_on_top(win: Ptr, enabled: c_int) -> Unit
+    fn husk_native_set_skip_taskbar(win: Ptr, enabled: c_int) -> Unit
+    fn husk_native_set_opacity(win: Ptr, opacity: float) -> Unit
     fn husk_native_maximize(win: Ptr) -> Unit
     fn husk_native_unmaximize(win: Ptr) -> Unit
     fn husk_native_minimize(win: Ptr) -> Unit
@@ -167,6 +186,7 @@ export extern "C" {
     fn husk_native_show(win: Ptr) -> Unit
     fn husk_native_hide(win: Ptr) -> Unit
     fn husk_native_focus(win: Ptr) -> Unit
+    fn husk_native_start_drag(win: Ptr) -> Unit
     fn husk_native_is_maximized(win: Ptr) -> c_int
     fn husk_native_is_fullscreen(win: Ptr) -> c_int
     fn husk_native_set_background_color(win: Ptr, hexColor: CStr) -> Unit
@@ -181,6 +201,10 @@ export extern "C" {
     fn husk_native_can_go_forward(win: Ptr) -> c_int
     fn husk_native_get_title(win: Ptr) -> CStr
     fn husk_native_get_url(win: Ptr) -> CStr
+    fn husk_native_set_zoom(win: Ptr, zoom: float) -> Unit
+    fn husk_native_get_zoom(win: Ptr) -> float
+    fn husk_native_open_dev_tools(win: Ptr) -> Unit
+    fn husk_native_close_dev_tools(win: Ptr) -> Unit
     fn husk_native_eval(win: Ptr, js: CStr) -> c_int
     fn husk_native_add_init_script(win: Ptr, js: CStr) -> Unit
     fn husk_native_set_binding_script(win: Ptr, js: CStr) -> Unit
