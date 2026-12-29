@@ -297,7 +297,7 @@ HuskNativeWindow* husk_native_create(
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = husk_wnd_proc;
     wc.hInstance = GetModuleHandleW(nullptr);
-    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW));
     wc.lpszClassName = cls_name;
     RegisterClassExW(&wc);
 
@@ -1048,7 +1048,7 @@ void husk_native_set_tray(
             LoadImageW(nullptr, utf8_to_wide(icon_path).c_str(), IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
         );
     }
-    if (!nid.hIcon) nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    if (!nid.hIcon) nid.hIcon = LoadIconW(nullptr, reinterpret_cast<LPCWSTR>(IDI_APPLICATION));
     if (tooltip && tooltip[0] != '\0') {
         std::wstring tip = utf8_to_wide(tooltip);
         wcsncpy_s(nid.szTip, tip.c_str(), _TRUNCATE);

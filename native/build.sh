@@ -16,8 +16,8 @@ elif [[ "$OS" == MINGW* || "$OS" == MSYS* || "$OS" == CYGWIN* ]]; then
         if [[ -n "${WEBVIEW2_INCLUDE:-}" ]]; then
             WV2_FLAGS+=("/I${WEBVIEW2_INCLUDE}")
         fi
-        cl /O2 /W3 /EHsc /std:c++17 "${WV2_FLAGS[@]}" /c husk_windows.cpp /Fohusk_windows.obj
-        lib /OUT:libhusk_native.a husk_windows.obj
+        MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' cl /O2 /W3 /EHsc /std:c++17 "${WV2_FLAGS[@]}" /c husk_windows.cpp /Fohusk_windows.obj
+        MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' lib /OUT:libhusk_native.a husk_windows.obj
         rm -f husk_windows.obj
         echo "Built native/libhusk_native.a (Windows/WebView2 via MSVC)"
     else
