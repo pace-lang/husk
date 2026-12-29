@@ -2,7 +2,12 @@
 
 import husk.config.config { HuskConfig }
 import husk.platform.backend { HuskBackend, HuskBackendCallbacks }
+@cfg(os = "linux")
 import husk.platform.linux.backend { createLinuxBackend }
+@cfg(os = "macos")
+import husk.platform.native.backend { createNativeBackend }
+@cfg(os = "windows")
+import husk.platform.native.backend { createNativeBackend }
 
 /// Creates the default OS WebView backend for the current target platform.
 @cfg(os = "linux")
@@ -11,11 +16,11 @@ export fn createBackend(config: HuskConfig, callbacks: HuskBackendCallbacks) -> 
 }
 
 @cfg(os = "macos")
-export fn createBackend(_config: HuskConfig, _callbacks: HuskBackendCallbacks) -> Result<dyn HuskBackend, string> {
-    return error("Husk does not yet implement a native WebView backend for macOS")
+export fn createBackend(config: HuskConfig, callbacks: HuskBackendCallbacks) -> Result<dyn HuskBackend, string> {
+    return createNativeBackend(config, callbacks)
 }
 
 @cfg(os = "windows")
-export fn createBackend(_config: HuskConfig, _callbacks: HuskBackendCallbacks) -> Result<dyn HuskBackend, string> {
-    return error("Husk does not yet implement a native WebView backend for Windows")
+export fn createBackend(config: HuskConfig, callbacks: HuskBackendCallbacks) -> Result<dyn HuskBackend, string> {
+    return createNativeBackend(config, callbacks)
 }

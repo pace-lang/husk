@@ -1,0 +1,692 @@
+/// Shared `HuskBackend` implementation backed by `native/husk_native.h`
+/// for macOS (`WKWebView`) and Windows (`WebView2`).
+
+@cfg(os = "macos", os = "windows")
+import husk.config.config { HuskConfig }
+import husk.platform.backend { HuskBackend, HuskBackendCallbacks }
+@cfg(os = "macos", os = "windows")
+import husk.platform.native.ffi {
+    husk_native_add_init_script,
+    husk_native_alert_dialog,
+    husk_native_callbacks_free,
+    husk_native_callbacks_new,
+    husk_native_callbacks_set_before_close,
+    husk_native_callbacks_set_closed,
+    husk_native_callbacks_set_new_window,
+    husk_native_callbacks_set_scheme_request,
+    husk_native_callbacks_set_script_message,
+    husk_native_callbacks_set_title_changed,
+    husk_native_can_go_back,
+    husk_native_can_go_forward,
+    husk_native_center,
+    husk_native_config_free,
+    husk_native_config_new,
+    husk_native_config_set_background_color,
+    husk_native_config_set_flags,
+    husk_native_config_set_icon_path,
+    husk_native_config_set_init_script,
+    husk_native_config_set_min_size,
+    husk_native_config_set_size,
+    husk_native_config_set_title,
+    husk_native_config_set_user_agent,
+    husk_native_confirm_dialog,
+    husk_native_create,
+    husk_native_destroy,
+    husk_native_dispatch,
+    husk_native_eval,
+    husk_native_focus,
+    husk_native_free_string,
+    husk_native_get_clipboard,
+    husk_native_get_position,
+    husk_native_get_size,
+    husk_native_get_title,
+    husk_native_get_url,
+    husk_native_go_back,
+    husk_native_go_forward,
+    husk_native_hide,
+    husk_native_is_closed,
+    husk_native_is_fullscreen,
+    husk_native_is_maximized,
+    husk_native_maximize,
+    husk_native_minimize,
+    husk_native_navigate,
+    husk_native_open_external,
+    husk_native_open_file_dialog,
+    husk_native_open_files_dialog,
+    husk_native_open_folder_dialog,
+    husk_native_register_scheme,
+    husk_native_reload,
+    husk_native_remove_tray,
+    husk_native_run_loop,
+    husk_native_save_file_dialog,
+    husk_native_scheme_finish,
+    husk_native_scheme_finish_error,
+    husk_native_set_background_color,
+    husk_native_set_binding_script,
+    husk_native_set_clipboard,
+    husk_native_set_decorated,
+    husk_native_set_fullscreen,
+    husk_native_set_html,
+    husk_native_set_icon,
+    husk_native_set_max_size,
+    husk_native_set_min_size,
+    husk_native_set_position,
+    husk_native_set_resizable,
+    husk_native_set_size,
+    husk_native_set_title,
+    husk_native_set_tray,
+    husk_native_show,
+    husk_native_stop_loading,
+    husk_native_terminate,
+    husk_native_unmaximize,
+}
+@cfg(os = "macos", os = "windows")
+import husk.platform.shared.ipc { IPC_BOOTSTRAP_JS }
+@cfg(os = "macos", os = "windows")
+import husk.protocol.asset { HuskSchemeRequest }
+@cfg(os = "macos", os = "windows")
+import husk.window.types { HuskFileFilter, HuskPosition, HuskSize }
+
+var _nativeCallbacksById: Map<int, HuskBackendCallbacks> = Map<int, HuskBackendCallbacks>()
+var _pendingTasks: Map<int, () -> Unit> = Map<int, () -> Unit>()
+var _trayShowById: Map<int, () -> Unit> = Map<int, () -> Unit>()
+var _trayQuitById: Map<int, () -> Unit> = Map<int, () -> Unit>()
+var _nextNativeId: int = 1
+var _nextTaskId: int = 1
+
+@cfg(os = "macos")
+export fn createNativeBackend(
+    config: HuskConfig,
+    callbacks: HuskBackendCallbacks
+) -> Result<dyn HuskBackend, string> {
+    return _createNativeBackendImpl(config, callbacks)
+}
+
+@cfg(os = "windows")
+export fn createNativeBackend(
+    config: HuskConfig,
+    callbacks: HuskBackendCallbacks
+) -> Result<dyn HuskBackend, string> {
+    return _createNativeBackendImpl(config, callbacks)
+}
+
+@cfg(os = "macos", os = "windows")
+fn _onScriptMessage(userData: Ptr, msgJson: CStr) -> Unit {
+    let id = userData.addr().toI64()
+    let cb = _nativeCallbacksById.get(id)
+
+    if cb != null {
+        cb!.onScriptMessage(msgJson.toString())
+    }
+}
+
+@cfg(os = "macos", os = "windows")
+fn _onTitleChanged(userData: Ptr, title: CStr) -> Unit {
+    let id = userData.addr().toI64()
+    let cb = _nativeCallbacksById.get(id)
+
+    if cb != null {
+        cb!.onTitleChanged(title.toString())
+    }
+}
+
+@cfg(os = "macos", os = "windows")
+fn _onNewWindow(userData: Ptr, url: CStr) -> Unit {
+    let id = userData.addr().toI64()
+    let cb = _nativeCallbacksById.get(id)
+
+    if cb != null {
+        cb!.onNewWindow(url.toString())
+    }
+}
+
+@cfg(os = "macos", os = "windows")
+fn _onClosed(userData: Ptr) -> Unit {
+    let id = userData.addr().toI64()
+    let cb = _nativeCallbacksById.get(id)
+
+    if cb != null {
+        cb!.onClosed()
+    }
+
+    _nativeCallbacksById.remove(id)
+    _trayShowById.remove(id)
+    _trayQuitById.remove(id)
+}
+
+@cfg(os = "macos", os = "windows")
+fn _onBeforeClose(userData: Ptr) -> c_int {
+    let id = userData.addr().toI64()
+    let cb = _nativeCallbacksById.get(id)
+
+    if cb != null {
+        if cb!.onBeforeClose() {
+            return 1.toI32()
+        }
+
+        return 0.toI32()
+    }
+
+    return 1.toI32()
+}
+
+@cfg(os = "macos", os = "windows")
+fn _onSchemeRequest(
+    userData: Ptr,
+    requestHandle: Ptr,
+    scheme: CStr,
+    path: CStr,
+    query: CStr,
+    uri: CStr
+) -> Unit {
+    let id = userData.addr().toI64()
+    let cb = _nativeCallbacksById.get(id)
+
+    if cb == null {
+        unsafe {
+            husk_native_scheme_finish_error(requestHandle, "No handler registered".asCStr())
+        }
+        return
+    }
+
+    let req = HuskSchemeRequest(
+        scheme.toString(),
+        path.toString(),
+        query.toString(),
+        uri.toString()
+    )
+
+    match cb!.onSchemeRequest(req) {
+        ok(asset) => {
+            unsafe {
+                if asset.data != null {
+                    let b = asset.data!
+                    husk_native_scheme_finish(
+                        requestHandle,
+                        b.asPtr(),
+                        b.len.toU64(),
+                        asset.mimeType.asCStr()
+                    )
+                } else {
+                    husk_native_scheme_finish(
+                        requestHandle,
+                        asset.content.asCStr().asPtr(),
+                        asset.content.byteLen.toU64(),
+                        asset.mimeType.asCStr()
+                    )
+                }
+            }
+        }
+        error(errMsg) => {
+            unsafe {
+                husk_native_scheme_finish_error(requestHandle, errMsg.asCStr())
+            }
+        }
+    }
+}
+
+@cfg(os = "macos", os = "windows")
+fn _onDispatch(taskData: Ptr) -> Unit {
+    let id = taskData.addr().toI64()
+    let task = _pendingTasks.get(id)
+    _pendingTasks.remove(id)
+
+    if task != null {
+        task!()
+    }
+}
+
+@cfg(os = "macos", os = "windows")
+fn _onTrayShow(userData: Ptr) -> Unit {
+    let id = userData.addr().toI64()
+    let fnOpt = _trayShowById.get(id)
+
+    if fnOpt != null {
+        fnOpt!()
+    }
+}
+
+@cfg(os = "macos", os = "windows")
+fn _onTrayQuit(userData: Ptr) -> Unit {
+    let id = userData.addr().toI64()
+    let fnOpt = _trayQuitById.get(id)
+
+    if fnOpt != null {
+        fnOpt!()
+    }
+}
+
+@cfg(os = "macos")
+fn _createNativeBackendImpl(
+    config: HuskConfig,
+    callbacks: HuskBackendCallbacks
+) -> Result<dyn HuskBackend, string> {
+    return _initNativeWindow(config, callbacks)
+}
+
+@cfg(os = "windows")
+fn _createNativeBackendImpl(
+    config: HuskConfig,
+    callbacks: HuskBackendCallbacks
+) -> Result<dyn HuskBackend, string> {
+    return _initNativeWindow(config, callbacks)
+}
+
+@cfg(os = "macos", os = "windows")
+fn _initNativeWindow(
+    config: HuskConfig,
+    callbacks: HuskBackendCallbacks
+) -> Result<dyn HuskBackend, string> {
+    let id = _nextNativeId
+    _nextNativeId = _nextNativeId + 1
+    _nativeCallbacksById.set(id, callbacks)
+
+    let backend = NativeHuskBackend(id, null)
+
+    unsafe {
+        let cfg = husk_native_config_new()
+        let cbs = husk_native_callbacks_new(Ptr.fromAddr(id.toU64()))
+
+        if cfg == null || cbs == null {
+            if cfg != null {
+                husk_native_config_free(cfg)
+            }
+
+            if cbs != null {
+                husk_native_callbacks_free(cbs)
+            }
+
+            _nativeCallbacksById.remove(id)
+            return error("Out of memory allocating native WebView config/callbacks")
+        }
+
+        husk_native_config_set_title(cfg, config.title.asCStr())
+        husk_native_config_set_size(cfg, config.width.toI32(), config.height.toI32())
+        husk_native_config_set_min_size(cfg, config.minWidth.toI32(), config.minHeight.toI32())
+        husk_native_config_set_flags(
+            cfg,
+            if config.resizable { 1.toI32() } else { 0.toI32() },
+            if config.decorated { 1.toI32() } else { 0.toI32() },
+            if config.maximized { 1.toI32() } else { 0.toI32() },
+            if config.fullscreen { 1.toI32() } else { 0.toI32() },
+            if config.centered { 1.toI32() } else { 0.toI32() },
+            if config.devTools { 1.toI32() } else { 0.toI32() }
+        )
+
+        if !config.userAgent.isEmpty {
+            husk_native_config_set_user_agent(cfg, config.userAgent.asCStr())
+        }
+
+        if !config.initScript.isEmpty {
+            husk_native_config_set_init_script(cfg, config.initScript.asCStr())
+        }
+
+        if !config.backgroundColor.isEmpty {
+            husk_native_config_set_background_color(cfg, config.backgroundColor.asCStr())
+        }
+
+        if !config.iconPath.isEmpty {
+            husk_native_config_set_icon_path(cfg, config.iconPath.asCStr())
+        }
+
+        husk_native_callbacks_set_script_message(cbs, _onScriptMessage)
+        husk_native_callbacks_set_title_changed(cbs, _onTitleChanged)
+        husk_native_callbacks_set_new_window(cbs, _onNewWindow)
+        husk_native_callbacks_set_closed(cbs, _onClosed)
+        husk_native_callbacks_set_before_close(cbs, _onBeforeClose)
+        husk_native_callbacks_set_scheme_request(cbs, _onSchemeRequest)
+
+        let win = husk_native_create(cfg, cbs, null)
+        husk_native_config_free(cfg)
+        husk_native_callbacks_free(cbs)
+
+        if win == null {
+            _nativeCallbacksById.remove(id)
+            return error("Failed to initialize native WebView window")
+        }
+
+        backend._handle = win
+        husk_native_add_init_script(win, IPC_BOOTSTRAP_JS.asCStr())
+    }
+
+    return ok(backend)
+}
+
+@cfg(os = "macos", os = "windows")
+class NativeHuskBackend with HuskBackend {
+    var _id: int
+    var _handle: Ptr
+
+    fn init(id: int, handle: Ptr) {
+        self._id = id
+        self._handle = handle
+    }
+
+    fn runLoop() -> Unit {
+        unsafe { husk_native_run_loop(self._handle) }
+    }
+
+    fn terminate() -> Unit {
+        unsafe { husk_native_terminate(self._handle) }
+    }
+
+    fn isClosed() -> bool {
+        unsafe { return husk_native_is_closed(self._handle) != 0.toI32() }
+    }
+
+    fn dispatch(task: () -> Unit) -> Unit {
+        let tid = _nextTaskId
+        _nextTaskId = _nextTaskId + 1
+        _pendingTasks.set(tid, task)
+        unsafe { husk_native_dispatch(self._handle, _onDispatch, Ptr.fromAddr(tid.toU64())) }
+    }
+
+    fn setTitle(title: string) -> Unit {
+        unsafe { husk_native_set_title(self._handle, title.asCStr()) }
+    }
+
+    fn setSize(width: int, height: int) -> Unit {
+        unsafe { husk_native_set_size(self._handle, width.toI32(), height.toI32()) }
+    }
+
+    fn setMinSize(width: int, height: int) -> Unit {
+        unsafe { husk_native_set_min_size(self._handle, width.toI32(), height.toI32()) }
+    }
+
+    fn setMaxSize(width: int, height: int) -> Unit {
+        unsafe { husk_native_set_max_size(self._handle, width.toI32(), height.toI32()) }
+    }
+
+    fn getSize() -> HuskSize {
+        var w: c_int = 0.toI32()
+        var h: c_int = 0.toI32()
+        unsafe { husk_native_get_size(self._handle, w.addr(), h.addr()) }
+        return HuskSize(width: w.toInt(), height: h.toInt())
+    }
+
+    fn setPosition(x: int, y: int) -> Unit {
+        unsafe { husk_native_set_position(self._handle, x.toI32(), y.toI32()) }
+    }
+
+    fn getPosition() -> HuskPosition {
+        var x: c_int = 0.toI32()
+        var y: c_int = 0.toI32()
+        unsafe { husk_native_get_position(self._handle, x.addr(), y.addr()) }
+        return HuskPosition(x: x.toInt(), y: y.toInt())
+    }
+
+    fn setResizable(resizable: bool) -> Unit {
+        let flag = if resizable { 1.toI32() } else { 0.toI32() }
+        unsafe { husk_native_set_resizable(self._handle, flag) }
+    }
+
+    fn setDecorated(decorated: bool) -> Unit {
+        let flag = if decorated { 1.toI32() } else { 0.toI32() }
+        unsafe { husk_native_set_decorated(self._handle, flag) }
+    }
+
+    fn setIcon(path: string) -> Unit {
+        unsafe { husk_native_set_icon(self._handle, path.asCStr()) }
+    }
+
+    fn maximize() -> Unit {
+        unsafe { husk_native_maximize(self._handle) }
+    }
+
+    fn unmaximize() -> Unit {
+        unsafe { husk_native_unmaximize(self._handle) }
+    }
+
+    fn minimize() -> Unit {
+        unsafe { husk_native_minimize(self._handle) }
+    }
+
+    fn setFullscreen(fullscreen: bool) -> Unit {
+        let flag = if fullscreen { 1.toI32() } else { 0.toI32() }
+        unsafe { husk_native_set_fullscreen(self._handle, flag) }
+    }
+
+    fn center() -> Unit {
+        unsafe { husk_native_center(self._handle) }
+    }
+
+    fn show() -> Unit {
+        unsafe { husk_native_show(self._handle) }
+    }
+
+    fn hide() -> Unit {
+        unsafe { husk_native_hide(self._handle) }
+    }
+
+    fn focus() -> Unit {
+        unsafe { husk_native_focus(self._handle) }
+    }
+
+    fn isMaximized() -> bool {
+        unsafe { return husk_native_is_maximized(self._handle) != 0.toI32() }
+    }
+
+    fn isFullscreen() -> bool {
+        unsafe { return husk_native_is_fullscreen(self._handle) != 0.toI32() }
+    }
+
+    fn setBackgroundColor(color: string) -> Unit {
+        unsafe { husk_native_set_background_color(self._handle, color.asCStr()) }
+    }
+
+    fn openExternal(url: string) -> bool {
+        unsafe { return husk_native_open_external(self._handle, url.asCStr()) != 0.toI32() }
+    }
+
+    fn navigate(url: string) -> Unit {
+        unsafe { husk_native_navigate(self._handle, url.asCStr()) }
+    }
+
+    fn setHtml(html: string, baseUrl: string) -> Unit {
+        unsafe { husk_native_set_html(self._handle, html.asCStr(), baseUrl.asCStr()) }
+    }
+
+    fn reload() -> Unit {
+        unsafe { husk_native_reload(self._handle) }
+    }
+
+    fn goBack() -> Unit {
+        unsafe { husk_native_go_back(self._handle) }
+    }
+
+    fn goForward() -> Unit {
+        unsafe { husk_native_go_forward(self._handle) }
+    }
+
+    fn stopLoading() -> Unit {
+        unsafe { husk_native_stop_loading(self._handle) }
+    }
+
+    fn canGoBack() -> bool {
+        unsafe { return husk_native_can_go_back(self._handle) != 0.toI32() }
+    }
+
+    fn canGoForward() -> bool {
+        unsafe { return husk_native_can_go_forward(self._handle) != 0.toI32() }
+    }
+
+    fn getTitle() -> string {
+        unsafe {
+            let raw = husk_native_get_title(self._handle)
+
+            if raw.isNull() {
+                return ""
+            }
+
+            let s = raw.toString()
+            husk_native_free_string(raw)
+            return s
+        }
+    }
+
+    fn getUrl() -> string {
+        unsafe {
+            let raw = husk_native_get_url(self._handle)
+
+            if raw.isNull() {
+                return ""
+            }
+
+            let s = raw.toString()
+            husk_native_free_string(raw)
+            return s
+        }
+    }
+
+    fn eval(js: string) -> Result<Unit, string> {
+        unsafe {
+            if husk_native_eval(self._handle, js.asCStr()) == 0.toI32() {
+                return error("Failed to evaluate JavaScript in native WebView")
+            }
+        }
+        return ok()
+    }
+
+    fn addInitScript(js: string) -> Unit {
+        unsafe { husk_native_add_init_script(self._handle, js.asCStr()) }
+    }
+
+    fn setBindingScript(js: string) -> Unit {
+        unsafe { husk_native_set_binding_script(self._handle, js.asCStr()) }
+    }
+
+    fn registerScheme(scheme: string) -> Unit {
+        unsafe { husk_native_register_scheme(self._handle, scheme.asCStr()) }
+    }
+
+    fn openFileDialog(title: string, _filters: List<HuskFileFilter>) -> string? {
+        unsafe {
+            let raw = husk_native_open_file_dialog(self._handle, title.asCStr(), null, 0.toI32())
+
+            if raw.isNull() {
+                return null
+            }
+
+            let s = raw.toString()
+            husk_native_free_string(raw)
+            return s
+        }
+    }
+
+    fn openFilesDialog(title: string, _filters: List<HuskFileFilter>) -> List<string> {
+        unsafe {
+            let raw = husk_native_open_files_dialog(self._handle, title.asCStr(), null, 0.toI32())
+
+            if raw.isNull() {
+                return []
+            }
+
+            let s = raw.toString()
+            husk_native_free_string(raw)
+
+            if s.isEmpty {
+                return []
+            }
+
+            return s.split("\n")
+        }
+    }
+
+    fn openFolderDialog(title: string) -> string? {
+        unsafe {
+            let raw = husk_native_open_folder_dialog(self._handle, title.asCStr())
+
+            if raw.isNull() {
+                return null
+            }
+
+            let s = raw.toString()
+            husk_native_free_string(raw)
+            return s
+        }
+    }
+
+    fn saveFileDialog(
+        title: string,
+        defaultName: string,
+        _filters: List<HuskFileFilter>
+    ) -> string? {
+        unsafe {
+            let raw = husk_native_save_file_dialog(
+                self._handle,
+                title.asCStr(),
+                defaultName.asCStr(),
+                null,
+                0.toI32()
+            )
+
+            if raw.isNull() {
+                return null
+            }
+
+            let s = raw.toString()
+            husk_native_free_string(raw)
+            return s
+        }
+    }
+
+    fn alertDialog(title: string, message: string, kind: string) -> Unit {
+        unsafe {
+            husk_native_alert_dialog(
+                self._handle,
+                title.asCStr(),
+                message.asCStr(),
+                kind.asCStr()
+            )
+        }
+    }
+
+    fn confirmDialog(title: string, message: string) -> bool {
+        unsafe {
+            return husk_native_confirm_dialog(
+                self._handle,
+                title.asCStr(),
+                message.asCStr()
+            ) != 0.toI32()
+        }
+    }
+
+    fn setClipboard(text: string) -> Unit {
+        unsafe { husk_native_set_clipboard(self._handle, text.asCStr()) }
+    }
+
+    fn getClipboard() -> string? {
+        unsafe {
+            let raw = husk_native_get_clipboard(self._handle)
+
+            if raw.isNull() {
+                return null
+            }
+
+            let s = raw.toString()
+            husk_native_free_string(raw)
+            return s
+        }
+    }
+
+    fn setTray(tooltip: string, iconPath: string, onShow: () -> Unit, onQuit: () -> Unit) -> Unit {
+        _trayShowById.set(self._id, onShow)
+        _trayQuitById.set(self._id, onQuit)
+        unsafe {
+            husk_native_set_tray(
+                self._handle,
+                tooltip.asCStr(),
+                iconPath.asCStr(),
+                _onTrayShow,
+                _onTrayQuit,
+                Ptr.fromAddr(self._id.toU64())
+            )
+        }
+    }
+
+    fn removeTray() -> Unit {
+        unsafe { husk_native_remove_tray(self._handle) }
+        _trayShowById.remove(self._id)
+        _trayQuitById.remove(self._id)
+    }
+}

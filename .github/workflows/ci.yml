@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  header-check:
+    name: C ABI Header (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Syntax-check native/husk_native.h
+        run: cc -fsyntax-only -Wall -Wextra -x c native/husk_native.h
+
+  native-macos:
+    name: Native Shim (macOS WKWebView)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build native/libhusk_native.a
+        run: bash native/build.sh
+      - name: Verify exported symbols
+        run: nm -gU native/libhusk_native.a | grep husk_native_create
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libhusk_native-macos
+          path: native/libhusk_native.a
+
+  native-windows:
+    name: Native Shim (Windows WebView2)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Install WebView2 SDK headers
+        shell: pwsh
+        run: |
+          nuget install Microsoft.Web.WebView2 -OutputDirectory "$env:RUNNER_TEMP\wv2" -ExcludeVersion
+          $inc = "$env:RUNNER_TEMP\wv2\Microsoft.Web.WebView2\build\native\include"
+          "WEBVIEW2_INCLUDE=$inc" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Build native/libhusk_native.a
+        shell: bash
+        run: bash native/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libhusk_native-windows
+          path: native/libhusk_native.a

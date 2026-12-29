@@ -34,14 +34,14 @@ fn main() {
         error(e) => assert(e == "Invalid path", "encoded traversal should return Invalid path")
     }
 
-    match readAssetFromDir("example/assets", "/paceman.svg?v=123#hash") {
-        ok(a) => assert(a.mimeType == "image/svg+xml", "query/fragment stripped asset should load")
+    match readAssetFromDir("example/assets", "/paceman.png?v=123#hash") {
+        ok(a) => assert(a.mimeType == "image/png", "query/fragment stripped asset should load")
         error(e) => assert(false, "valid asset with query should load: ${e}")
     }
 
-    match readAssetFromDir("example/assets", "/users/john.doe", true, "paceman.svg") {
+    match readAssetFromDir("example/assets", "/users/john.doe", true, "paceman.png") {
         ok(a) => assert(
-            a.mimeType == "image/svg+xml",
+            a.mimeType == "image/png",
             "SPA dot-in-route should fall back to configured spaEntry"
         )
         error(e) => assert(false, "SPA dot-in-route fallback should succeed: ${e}")
@@ -60,9 +60,9 @@ fn main() {
         )
     }
 
-    match readAssetFromDir("example", "/assets", true, "assets/paceman.svg") {
+    match readAssetFromDir("example", "/assets", true, "assets/paceman.png") {
         ok(a) => assert(
-            a.mimeType == "image/svg+xml",
+            a.mimeType == "image/png",
             "directory with spaFallback should fall back to spaEntry"
         )
         error(e) => assert(false, "directory spaFallback should succeed: ${e}")

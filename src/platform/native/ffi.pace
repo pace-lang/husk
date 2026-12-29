@@ -1,0 +1,234 @@
+/// Pace FFI bindings for the flat C ABI defined in `native/husk_native.h`
+/// (used by macOS `WKWebView` and Windows `WebView2` backends).
+
+@cfg(os = "macos")
+@link("native/libhusk_native.a")
+@link(framework: "Cocoa")
+@link(framework: "WebKit")
+@link(framework: "UniformTypeIdentifiers")
+export extern "C" {
+    fn husk_native_config_new() -> Ptr
+    fn husk_native_config_free(cfg: Ptr) -> Unit
+    fn husk_native_config_set_title(cfg: Ptr, title: CStr) -> Unit
+    fn husk_native_config_set_size(cfg: Ptr, width: c_int, height: c_int) -> Unit
+    fn husk_native_config_set_min_size(cfg: Ptr, width: c_int, height: c_int) -> Unit
+    fn husk_native_config_set_flags(
+        cfg: Ptr,
+        resizable: c_int,
+        decorated: c_int,
+        maximized: c_int,
+        fullscreen: c_int,
+        centered: c_int,
+        devTools: c_int
+    ) -> Unit
+    fn husk_native_config_set_user_agent(cfg: Ptr, userAgent: CStr) -> Unit
+    fn husk_native_config_set_init_script(cfg: Ptr, initScript: CStr) -> Unit
+    fn husk_native_config_set_background_color(cfg: Ptr, hexColor: CStr) -> Unit
+    fn husk_native_config_set_icon_path(cfg: Ptr, iconPath: CStr) -> Unit
+    fn husk_native_callbacks_new(userData: Ptr) -> Ptr
+    fn husk_native_callbacks_free(cbs: Ptr) -> Unit
+    fn husk_native_callbacks_set_script_message(cbs: Ptr, fnPtr: (Ptr, CStr) -> Unit) -> Unit
+    fn husk_native_callbacks_set_title_changed(cbs: Ptr, fnPtr: (Ptr, CStr) -> Unit) -> Unit
+    fn husk_native_callbacks_set_new_window(cbs: Ptr, fnPtr: (Ptr, CStr) -> Unit) -> Unit
+    fn husk_native_callbacks_set_closed(cbs: Ptr, fnPtr: (Ptr) -> Unit) -> Unit
+    fn husk_native_callbacks_set_before_close(cbs: Ptr, fnPtr: (Ptr) -> c_int) -> Unit
+    fn husk_native_callbacks_set_scheme_request(
+        cbs: Ptr,
+        fnPtr: (Ptr, Ptr, CStr, CStr, CStr, CStr) -> Unit
+    ) -> Unit
+    fn husk_native_create(config: Ptr, callbacks: Ptr, outError: Ptr) -> Ptr
+    fn husk_native_destroy(win: Ptr) -> Unit
+    fn husk_native_run_loop(win: Ptr) -> Unit
+    fn husk_native_terminate(win: Ptr) -> Unit
+    fn husk_native_is_closed(win: Ptr) -> c_int
+    fn husk_native_dispatch(win: Ptr, callback: (Ptr) -> Unit, taskData: Ptr) -> Unit
+    fn husk_native_free_string(str: CStr) -> Unit
+    fn husk_native_set_title(win: Ptr, title: CStr) -> Unit
+    fn husk_native_set_size(win: Ptr, width: c_int, height: c_int) -> Unit
+    fn husk_native_set_min_size(win: Ptr, width: c_int, height: c_int) -> Unit
+    fn husk_native_set_max_size(win: Ptr, width: c_int, height: c_int) -> Unit
+    fn husk_native_get_size(win: Ptr, outWidth: Ptr, outHeight: Ptr) -> Unit
+    fn husk_native_set_position(win: Ptr, x: c_int, y: c_int) -> Unit
+    fn husk_native_get_position(win: Ptr, outX: Ptr, outY: Ptr) -> Unit
+    fn husk_native_set_resizable(win: Ptr, resizable: c_int) -> Unit
+    fn husk_native_set_decorated(win: Ptr, decorated: c_int) -> Unit
+    fn husk_native_set_icon(win: Ptr, path: CStr) -> Unit
+    fn husk_native_maximize(win: Ptr) -> Unit
+    fn husk_native_unmaximize(win: Ptr) -> Unit
+    fn husk_native_minimize(win: Ptr) -> Unit
+    fn husk_native_set_fullscreen(win: Ptr, fullscreen: c_int) -> Unit
+    fn husk_native_center(win: Ptr) -> Unit
+    fn husk_native_show(win: Ptr) -> Unit
+    fn husk_native_hide(win: Ptr) -> Unit
+    fn husk_native_focus(win: Ptr) -> Unit
+    fn husk_native_is_maximized(win: Ptr) -> c_int
+    fn husk_native_is_fullscreen(win: Ptr) -> c_int
+    fn husk_native_set_background_color(win: Ptr, hexColor: CStr) -> Unit
+    fn husk_native_open_external(win: Ptr, url: CStr) -> c_int
+    fn husk_native_navigate(win: Ptr, url: CStr) -> Unit
+    fn husk_native_set_html(win: Ptr, html: CStr, baseUrl: CStr) -> Unit
+    fn husk_native_reload(win: Ptr) -> Unit
+    fn husk_native_go_back(win: Ptr) -> Unit
+    fn husk_native_go_forward(win: Ptr) -> Unit
+    fn husk_native_stop_loading(win: Ptr) -> Unit
+    fn husk_native_can_go_back(win: Ptr) -> c_int
+    fn husk_native_can_go_forward(win: Ptr) -> c_int
+    fn husk_native_get_title(win: Ptr) -> CStr
+    fn husk_native_get_url(win: Ptr) -> CStr
+    fn husk_native_eval(win: Ptr, js: CStr) -> c_int
+    fn husk_native_add_init_script(win: Ptr, js: CStr) -> Unit
+    fn husk_native_set_binding_script(win: Ptr, js: CStr) -> Unit
+    fn husk_native_register_scheme(win: Ptr, scheme: CStr) -> Unit
+    fn husk_native_scheme_finish(requestHandle: Ptr, data: Ptr, len: u64, mimeType: CStr) -> Unit
+    fn husk_native_scheme_finish_error(requestHandle: Ptr, message: CStr) -> Unit
+    fn husk_native_open_file_dialog(
+        win: Ptr,
+        title: CStr,
+        filters: Ptr,
+        filterCount: c_int
+    ) -> CStr
+    fn husk_native_open_files_dialog(
+        win: Ptr,
+        title: CStr,
+        filters: Ptr,
+        filterCount: c_int
+    ) -> CStr
+    fn husk_native_open_folder_dialog(win: Ptr, title: CStr) -> CStr
+    fn husk_native_save_file_dialog(
+        win: Ptr,
+        title: CStr,
+        defaultName: CStr,
+        filters: Ptr,
+        filterCount: c_int
+    ) -> CStr
+    fn husk_native_alert_dialog(win: Ptr, title: CStr, message: CStr, kind: CStr) -> Unit
+    fn husk_native_confirm_dialog(win: Ptr, title: CStr, message: CStr) -> c_int
+    fn husk_native_set_clipboard(win: Ptr, text: CStr) -> Unit
+    fn husk_native_get_clipboard(win: Ptr) -> CStr
+    fn husk_native_set_tray(
+        win: Ptr,
+        tooltip: CStr,
+        iconPath: CStr,
+        onShow: (Ptr) -> Unit,
+        onQuit: (Ptr) -> Unit,
+        userData: Ptr
+    ) -> Unit
+    fn husk_native_remove_tray(win: Ptr) -> Unit
+}
+
+@cfg(os = "windows")
+@link("native/libhusk_native.a")
+@link("ole32")
+@link("user32")
+@link("shell32")
+@link("gdi32")
+@link("WebView2Loader")
+export extern "C" {
+    fn husk_native_config_new() -> Ptr
+    fn husk_native_config_free(cfg: Ptr) -> Unit
+    fn husk_native_config_set_title(cfg: Ptr, title: CStr) -> Unit
+    fn husk_native_config_set_size(cfg: Ptr, width: c_int, height: c_int) -> Unit
+    fn husk_native_config_set_min_size(cfg: Ptr, width: c_int, height: c_int) -> Unit
+    fn husk_native_config_set_flags(
+        cfg: Ptr,
+        resizable: c_int,
+        decorated: c_int,
+        maximized: c_int,
+        fullscreen: c_int,
+        centered: c_int,
+        devTools: c_int
+    ) -> Unit
+    fn husk_native_config_set_user_agent(cfg: Ptr, userAgent: CStr) -> Unit
+    fn husk_native_config_set_init_script(cfg: Ptr, initScript: CStr) -> Unit
+    fn husk_native_config_set_background_color(cfg: Ptr, hexColor: CStr) -> Unit
+    fn husk_native_config_set_icon_path(cfg: Ptr, iconPath: CStr) -> Unit
+    fn husk_native_callbacks_new(userData: Ptr) -> Ptr
+    fn husk_native_callbacks_free(cbs: Ptr) -> Unit
+    fn husk_native_callbacks_set_script_message(cbs: Ptr, fnPtr: (Ptr, CStr) -> Unit) -> Unit
+    fn husk_native_callbacks_set_title_changed(cbs: Ptr, fnPtr: (Ptr, CStr) -> Unit) -> Unit
+    fn husk_native_callbacks_set_new_window(cbs: Ptr, fnPtr: (Ptr, CStr) -> Unit) -> Unit
+    fn husk_native_callbacks_set_closed(cbs: Ptr, fnPtr: (Ptr) -> Unit) -> Unit
+    fn husk_native_callbacks_set_before_close(cbs: Ptr, fnPtr: (Ptr) -> c_int) -> Unit
+    fn husk_native_callbacks_set_scheme_request(
+        cbs: Ptr,
+        fnPtr: (Ptr, Ptr, CStr, CStr, CStr, CStr) -> Unit
+    ) -> Unit
+    fn husk_native_create(config: Ptr, callbacks: Ptr, outError: Ptr) -> Ptr
+    fn husk_native_destroy(win: Ptr) -> Unit
+    fn husk_native_run_loop(win: Ptr) -> Unit
+    fn husk_native_terminate(win: Ptr) -> Unit
+    fn husk_native_is_closed(win: Ptr) -> c_int
+    fn husk_native_dispatch(win: Ptr, callback: (Ptr) -> Unit, taskData: Ptr) -> Unit
+    fn husk_native_free_string(str: CStr) -> Unit
+    fn husk_native_set_title(win: Ptr, title: CStr) -> Unit
+    fn husk_native_set_size(win: Ptr, width: c_int, height: c_int) -> Unit
+    fn husk_native_set_min_size(win: Ptr, width: c_int, height: c_int) -> Unit
+    fn husk_native_set_max_size(win: Ptr, width: c_int, height: c_int) -> Unit
+    fn husk_native_get_size(win: Ptr, outWidth: Ptr, outHeight: Ptr) -> Unit
+    fn husk_native_set_position(win: Ptr, x: c_int, y: c_int) -> Unit
+    fn husk_native_get_position(win: Ptr, outX: Ptr, outY: Ptr) -> Unit
+    fn husk_native_set_resizable(win: Ptr, resizable: c_int) -> Unit
+    fn husk_native_set_decorated(win: Ptr, decorated: c_int) -> Unit
+    fn husk_native_set_icon(win: Ptr, path: CStr) -> Unit
+    fn husk_native_maximize(win: Ptr) -> Unit
+    fn husk_native_unmaximize(win: Ptr) -> Unit
+    fn husk_native_minimize(win: Ptr) -> Unit
+    fn husk_native_set_fullscreen(win: Ptr, fullscreen: c_int) -> Unit
+    fn husk_native_center(win: Ptr) -> Unit
+    fn husk_native_show(win: Ptr) -> Unit
+    fn husk_native_hide(win: Ptr) -> Unit
+    fn husk_native_focus(win: Ptr) -> Unit
+    fn husk_native_is_maximized(win: Ptr) -> c_int
+    fn husk_native_is_fullscreen(win: Ptr) -> c_int
+    fn husk_native_set_background_color(win: Ptr, hexColor: CStr) -> Unit
+    fn husk_native_open_external(win: Ptr, url: CStr) -> c_int
+    fn husk_native_navigate(win: Ptr, url: CStr) -> Unit
+    fn husk_native_set_html(win: Ptr, html: CStr, baseUrl: CStr) -> Unit
+    fn husk_native_reload(win: Ptr) -> Unit
+    fn husk_native_go_back(win: Ptr) -> Unit
+    fn husk_native_go_forward(win: Ptr) -> Unit
+    fn husk_native_stop_loading(win: Ptr) -> Unit
+    fn husk_native_can_go_back(win: Ptr) -> c_int
+    fn husk_native_can_go_forward(win: Ptr) -> c_int
+    fn husk_native_get_title(win: Ptr) -> CStr
+    fn husk_native_get_url(win: Ptr) -> CStr
+    fn husk_native_eval(win: Ptr, js: CStr) -> c_int
+    fn husk_native_add_init_script(win: Ptr, js: CStr) -> Unit
+    fn husk_native_set_binding_script(win: Ptr, js: CStr) -> Unit
+    fn husk_native_register_scheme(win: Ptr, scheme: CStr) -> Unit
+    fn husk_native_scheme_finish(requestHandle: Ptr, data: Ptr, len: u64, mimeType: CStr) -> Unit
+    fn husk_native_scheme_finish_error(requestHandle: Ptr, message: CStr) -> Unit
+    fn husk_native_open_file_dialog(
+        win: Ptr,
+        title: CStr,
+        filters: Ptr,
+        filterCount: c_int
+    ) -> CStr
+    fn husk_native_open_files_dialog(
+        win: Ptr,
+        title: CStr,
+        filters: Ptr,
+        filterCount: c_int
+    ) -> CStr
+    fn husk_native_open_folder_dialog(win: Ptr, title: CStr) -> CStr
+    fn husk_native_save_file_dialog(
+        win: Ptr,
+        title: CStr,
+        defaultName: CStr,
+        filters: Ptr,
+        filterCount: c_int
+    ) -> CStr
+    fn husk_native_alert_dialog(win: Ptr, title: CStr, message: CStr, kind: CStr) -> Unit
+    fn husk_native_confirm_dialog(win: Ptr, title: CStr, message: CStr) -> c_int
+    fn husk_native_set_clipboard(win: Ptr, text: CStr) -> Unit
+    fn husk_native_get_clipboard(win: Ptr) -> CStr
+    fn husk_native_set_tray(
+        win: Ptr,
+        tooltip: CStr,
+        iconPath: CStr,
+        onShow: (Ptr) -> Unit,
+        onQuit: (Ptr) -> Unit,
+        userData: Ptr
+    ) -> Unit
+    fn husk_native_remove_tray(win: Ptr) -> Unit
+}

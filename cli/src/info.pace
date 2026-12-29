@@ -31,14 +31,33 @@ export fn runInfo() -> int {
     _checkTool("bun", "bun")
     _checkTool("npm", "npm")
 
-    if process.which("pkg-config") != null {
+    let uname = process.exec("uname -s") catch => 1
+    let isDarwin = uname == 0 && process.which("xcrun") != null
+
+    if isDarwin {
         println("")
-        println("WebView System Libraries (Linux):")
-        _checkPkgConfig("webkit2gtk-4.1")
-        _checkPkgConfig("gtk+-3.0")
+        println("Native WebView Toolchain (macOS):")
+        _checkTool("clang", "clang")
+        _checkTool("ar", "ar")
+        _checkTool("hdiutil", "hdiutil")
     } else {
-        println("")
-        println("  [warn] pkg-config not found; skipping native library checks")
+        if process.which("pkg-config") != null {
+            println("")
+            println("WebView System Libraries (Linux):")
+            _checkPkgConfig("webkit2gtk-4.1")
+            _checkPkgConfig("gtk+-3.0")
+            _checkPkgConfig("ayatana-appindicator3-0.1")
+        } else {
+            if process.which("cl") != null {
+                println("")
+                println("Native WebView Toolchain (Windows):")
+                _checkTool("cl (MSVC)", "cl")
+                _checkTool("lib (MSVC)", "lib")
+            } else {
+                println("")
+                println("  [warn] pkg-config / xcrun / cl not found; skipping native library checks")
+            }
+        }
     }
 
     println("")

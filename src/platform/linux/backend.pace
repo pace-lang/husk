@@ -113,7 +113,7 @@ import husk.platform.linux.ffi {
     webkit_web_view_set_background_color,
     webkit_web_view_stop_loading,
 }
-import husk.platform.linux.ipc { IPC_BOOTSTRAP_JS }
+import husk.platform.shared.ipc { IPC_BOOTSTRAP_JS }
 import husk.platform.linux.scheme {
     extractQuery,
     finishSchemeError,
