@@ -733,8 +733,6 @@ fn main() {
                         "Paceman",
                         manifest.window.icon,
                         () -> Unit => {
-                            let _ = p.show()
-                            let _ = p.focus()
                         },
                         () -> Unit => {
                             proxy.stopAll()

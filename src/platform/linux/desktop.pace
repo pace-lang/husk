@@ -1,8 +1,40 @@
 /// Linux desktop entry and app-ID helpers for Wayland/GTK icon integration.
 
 export import husk.config.app_id { slugifyAppId }
+import husk.platform.linux.ffi { g_file_read_link, g_free_cstr }
 import std.env as env
 import std.io { Directory, File }
+
+fn _resolveSelfExePath() -> string {
+    let cPath = unsafe {
+        g_file_read_link("/proc/self/exe".asCStr(), Ptr.zero())
+    }
+
+    if cPath.isNull() {
+        return ""
+    }
+
+    return unsafe {
+        let s = cPath.toString()
+        g_free_cstr(cPath)
+        s
+    }
+}
+
+fn _escapeDesktopExecArg(path: string) -> string {
+    let cleaned = path.replace("\r", "").replace("\n", "")
+    let escaped = cleaned
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("$", "\\$")
+        .replace("`", "\\`")
+
+    if escaped.contains(" ") || escaped.contains("\t") {
+        return "\"${escaped}\""
+    }
+
+    return escaped
+}
 
 export fn resolveAbsIconPath(iconPath: string) -> string {
     if iconPath.isEmpty {
@@ -57,8 +89,14 @@ export fn registerWaylandDesktopIcon(appId: string, title: string, iconPath: str
 
     let safeTitle = title.replace("\r", " ").replace("\n", " ")
     let safeIcon = absIcon.replace("\r", "").replace("\n", "")
+    let selfExe = _resolveSelfExePath()
+    let execLine = if !selfExe.isEmpty {
+        "Exec=${_escapeDesktopExecArg(selfExe)}\n"
+    } else {
+        ""
+    }
     let desktopPath = "${appsDir}/${appId}.desktop"
-    let content = "[Desktop Entry]\nType=Application\nName=${safeTitle}\nIcon=${safeIcon}\nStartupWMClass=${appId}\nNoDisplay=true\nTerminal=false\n"
+    let content = "[Desktop Entry]\nType=Application\nName=${safeTitle}\n${execLine}Icon=${safeIcon}\nStartupWMClass=${appId}\nNoDisplay=true\nTerminal=false\n"
 
     if File.exists(desktopPath) {
         let existing = File.readText(desktopPath) catch => ""

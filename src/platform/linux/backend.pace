@@ -63,6 +63,7 @@ import husk.platform.linux.ffi {
     gtk_widget_get_window,
     gtk_widget_hide,
     gtk_widget_set_opacity,
+    gtk_widget_show,
     gtk_widget_show_all,
     gtk_window_begin_move_drag,
     gtk_window_fullscreen,
@@ -498,13 +499,22 @@ fn _onTrayShow(_item: Ptr, userData: Ptr, _unused: Ptr) -> Unit {
 
     if bOpt != null {
         let b = bOpt!
-        b.show()
-        b.focus()
 
-        if b._trayShowCb != null {
-            let cb = b._trayShowCb!
-            cb()
-        }
+        // Defer out of dbusmenu's synchronous `activate` handler so GNOME Shell
+        // releases the tray menu grab before the window is mapped/presented.
+        b.dispatch(() -> Unit => {
+            if b._closed || b._window.isNull() {
+                return
+            }
+
+            b.show()
+            b.focus()
+
+            if b._trayShowCb != null {
+                let cb = b._trayShowCb!
+                cb()
+            }
+        })
     }
 }
 
@@ -513,14 +523,22 @@ fn _onTrayQuit(_item: Ptr, userData: Ptr, _unused: Ptr) -> Unit {
 
     if bOpt != null {
         let b = bOpt!
-        b.removeTray()
 
-        if b._trayQuitCb != null {
-            let cb = b._trayQuitCb!
-            cb()
-        } else {
-            b.terminate()
-        }
+        // Defer teardown out of dbusmenu's synchronous `activate` handler.
+        b.dispatch(() -> Unit => {
+            if b._closed {
+                return
+            }
+
+            b.removeTray()
+
+            if b._trayQuitCb != null {
+                let cb = b._trayQuitCb!
+                cb()
+            } else {
+                b.terminate()
+            }
+        })
     }
 }
 
@@ -532,6 +550,9 @@ fn _onWindowDestroy(widget: Ptr, _unused: Ptr, _userData: Ptr) -> Unit {
 
         if !b._closed {
             b.removeTray()
+            b._trayShowCb = null
+            b._trayQuitCb = null
+            b._trayIndicator = Ptr.zero()
             b._closed = true
             b._window = Ptr.zero()
             b._webView = Ptr.zero()
@@ -996,7 +1017,7 @@ export class LinuxWebKitBackend with HuskBackend {
     fn show() -> Unit {
         if !self._closed && !self._window.isNull() {
             unsafe {
-                gtk_widget_show_all(self._window)
+                gtk_widget_show(self._window)
             }
         }
     }

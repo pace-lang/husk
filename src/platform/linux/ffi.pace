@@ -49,6 +49,7 @@ export extern "C" {
     fn gtk_widget_get_realized(widget: Ptr) -> c_int
     fn gtk_widget_get_window(widget: Ptr) -> Ptr
     fn gdk_window_get_state(window: Ptr) -> c_int
+    fn gtk_widget_show(widget: Ptr) -> Unit
     fn gtk_widget_show_all(widget: Ptr) -> Unit
     fn gtk_widget_hide(widget: Ptr) -> Unit
     fn gtk_widget_destroy(widget: Ptr) -> Unit
@@ -125,6 +126,7 @@ export extern "C" {
     fn g_free_cstr(mem: CStr) -> Unit
     fn g_malloc(nBytes: u64) -> Ptr
     fn g_malloc0(nBytes: u64) -> Ptr
+    fn g_file_read_link(filename: CStr, err: Ptr) -> CStr
     fn gdk_rgba_parse(rgba: Ptr, spec: CStr) -> c_int
     fn webkit_web_view_new() -> Ptr
     fn webkit_web_view_set_background_color(webView: Ptr, rgba: Ptr) -> Unit

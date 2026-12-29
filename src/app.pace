@@ -75,7 +75,7 @@ fn _handleScriptMessage(p: Husk, msgText: string) -> Unit {
                 return
             }
             let dragVal = obj.get("__drag")
-            if dragVal != null && (dragVal!.asBool() ?? false) {
+            if dragVal != null && dragVal!.asBool() ?? false {
                 if !p.isClosed() {
                     p._backend.startDrag()
                 }
@@ -83,7 +83,7 @@ fn _handleScriptMessage(p: Husk, msgText: string) -> Unit {
                 return
             }
             let toggleMaxVal = obj.get("__toggleMaximize")
-            if toggleMaxVal != null && (toggleMaxVal!.asBool() ?? false) {
+            if toggleMaxVal != null && toggleMaxVal!.asBool() ?? false {
                 if !p.isClosed() {
                     if p._backend.isMaximized() {
                         p._backend.unmaximize()
