@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./banner.png" alt="Husk Framework Banner" width="100%" />
+</p>
+
 # husk
 
 Lightweight desktop **WebView** framework for **Pace**, using the OS native WebView instead of bundling Chromium.

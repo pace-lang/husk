@@ -10,7 +10,7 @@ husk = { path = "../.." }
 
 [tool.husk]
 title = "Husk Vite React App"
-icon = "assets/husk.svg"
+icon = "assets/husk.png"
 width = 1024
 height = 720
 centered = true

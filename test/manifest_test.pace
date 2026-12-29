@@ -116,7 +116,7 @@ fn main() {
     }
 
     // Bundle configuration parsing ([tool.husk.bundle])
-    let bundleToml = "[tool.husk]\ntitle = \"Bundled\"\nicon = \"assets/husk.svg\"\n\n[tool.husk.bundle]\nactive = true\nidentifier = \"org.pace.bundled\"\ntargets = [\"deb\", \"tar\"]\ncategories = [\"Development\", \"Utility\"]\nshortDescription = \"Demo bundled app\"\nmaintainer = \"Pace Team <team@pace-lang.org>\"\n"
+    let bundleToml = "[tool.husk]\ntitle = \"Bundled\"\nicon = \"assets/husk.png\"\n\n[tool.husk.bundle]\nactive = true\nidentifier = \"org.pace.bundled\"\ntargets = [\"deb\", \"tar\"]\ncategories = [\"Development\", \"Utility\"]\nshortDescription = \"Demo bundled app\"\nmaintainer = \"Pace Team <team@pace-lang.org>\"\n"
 
     match HuskManifest.parse(bundleToml) {
         ok(m) => {
@@ -126,7 +126,7 @@ fn main() {
                 m.bundle.targets.len == 2 && m.bundle.targets[0] == "deb",
                 "bundle targets should parse"
             )
-            assert(m.bundle.icon == "assets/husk.svg", "bundle icon should default to window icon")
+            assert(m.bundle.icon == "assets/husk.png", "bundle icon should default to window icon")
             assert(
                 m.bundle.categories.len == 2 && m.bundle.categories[0] == "Development",
                 "bundle categories should parse"
