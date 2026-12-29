@@ -952,6 +952,7 @@ export class LinuxWebKitBackend with HuskBackend {
 
     fn navigate(url: string) -> Unit {
         if !self._closed && !self._webView.isNull() {
+            self._callbacks.onNavigationStarted()
             self._flushBindingScript()
 
             unsafe {
@@ -962,6 +963,7 @@ export class LinuxWebKitBackend with HuskBackend {
 
     fn setHtml(html: string, baseUrl: string) -> Unit {
         if !self._closed && !self._webView.isNull() {
+            self._callbacks.onNavigationStarted()
             self._flushBindingScript()
 
             unsafe {
@@ -972,6 +974,7 @@ export class LinuxWebKitBackend with HuskBackend {
 
     fn reload() -> Unit {
         if !self._closed && !self._webView.isNull() {
+            self._callbacks.onNavigationStarted()
             self._flushBindingScript()
 
             unsafe {

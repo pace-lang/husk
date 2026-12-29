@@ -11,6 +11,7 @@ export class HuskBackendCallbacks {
     var onClosed: () -> Unit
     var onBeforeClose: () -> bool
     var onSchemeRequest: (HuskSchemeRequest) -> Result<HuskAsset, string>
+    var onNavigationStarted: () -> Unit
 
     fn init(
         onScriptMessage: (string) -> Unit,
@@ -18,7 +19,8 @@ export class HuskBackendCallbacks {
         onNewWindow: (string) -> Unit,
         onClosed: () -> Unit,
         onSchemeRequest: (HuskSchemeRequest) -> Result<HuskAsset, string>,
-        onBeforeClose: () -> bool = () -> bool => true
+        onBeforeClose: () -> bool = () -> bool => true,
+        onNavigationStarted: () -> Unit = () -> Unit => {}
     ) {
         self.onScriptMessage = onScriptMessage
         self.onTitleChanged = onTitleChanged
@@ -26,6 +28,7 @@ export class HuskBackendCallbacks {
         self.onClosed = onClosed
         self.onBeforeClose = onBeforeClose
         self.onSchemeRequest = onSchemeRequest
+        self.onNavigationStarted = onNavigationStarted
     }
 }
 

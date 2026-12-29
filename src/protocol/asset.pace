@@ -229,31 +229,54 @@ export fn readAssetFromDir(
 
     var fullPath = "${base}${rel}"
     let relMime = mimeTypeForPath(rel)
-    var resolvedMime = relMime
+
+    // Fast path for known file extensions: skip redundant stat calls before reading.
+    if relMime != "application/octet-stream" {
+        match File.readBytes(fullPath) {
+            ok(bytes) => {
+                return ok(HuskAsset.fromBytes(bytes, relMime))
+            }
+            error(readErr) => {
+                if !Directory.exists(fullPath) {
+                    return error(readErr)
+                }
+            }
+        }
+    }
 
     if Directory.exists(fullPath) {
         let indexPath = "${fullPath}/index.html"
 
-        if File.exists(indexPath) {
-            fullPath = indexPath
-            resolvedMime = "text/html"
-        } else {
-            if spaFallback {
-                fullPath = "${base}${entryRel}"
-                resolvedMime = mimeTypeForPath(entryRel)
-            } else {
+        match File.readBytes(indexPath) {
+            ok(bytes) => {
+                return ok(HuskAsset.fromBytes(bytes, "text/html"))
+            }
+            error(_) => {
+                if spaFallback {
+                    let entryPath = "${base}${entryRel}"
+                    let entryBytes = File.readBytes(entryPath)?
+                    return ok(HuskAsset.fromBytes(entryBytes, mimeTypeForPath(entryRel)))
+                }
+
                 return error("Asset path is a directory: ${rel}")
             }
         }
-    } else {
-        if spaFallback && relMime == "application/octet-stream" && !File.exists(fullPath) {
-            fullPath = "${base}${entryRel}"
-            resolvedMime = mimeTypeForPath(entryRel)
-        }
     }
 
-    let bytes = File.readBytes(fullPath)?
-    return ok(HuskAsset.fromBytes(bytes, resolvedMime))
+    match File.readBytes(fullPath) {
+        ok(bytes) => {
+            return ok(HuskAsset.fromBytes(bytes, relMime))
+        }
+        error(readErr) => {
+            if spaFallback && relMime == "application/octet-stream" {
+                let entryPath = "${base}${entryRel}"
+                let entryBytes = File.readBytes(entryPath)?
+                return ok(HuskAsset.fromBytes(entryBytes, mimeTypeForPath(entryRel)))
+            }
+
+            return error(readErr)
+        }
+    }
 }
 
 fn _dirNameOf(path: string) -> string {

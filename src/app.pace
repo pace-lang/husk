@@ -254,6 +254,27 @@ export class Husk {
                 }
 
                 return true
+            },
+            () -> Unit => {
+                let pOpt = _registry.husks.get(huskId)
+
+                if pOpt != null {
+                    let p = pOpt!
+
+                    if p._evalCallbacks.len > 0 {
+                        let pending = p._evalCallbacks
+                        p._evalCallbacks = {}
+
+                        for evalId in pending.keys() {
+                            let cbOpt = pending.get(evalId)
+
+                            if cbOpt != null {
+                                let cb = cbOpt!
+                                cb(error("Page navigated before eval completed"))
+                            }
+                        }
+                    }
+                }
             }
         )
 
