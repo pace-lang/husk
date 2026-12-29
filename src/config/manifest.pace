@@ -1,16 +1,10 @@
 /// Loads `[tool.husk]`, `[tool.husk.build]`, and `[tool.husk.bundle]` configuration from `pace.toml`.
 
-import husk.app { Husk }
 import husk.config.config { HuskConfig }
 import husk.protocol.asset {
-    HuskAsset,
-    readAssetFromDir,
-    resolveBundleAssetDir,
     resolveBundleFile,
     resolveBundleIcon,
 }
-import husk.protocol.scheme
-import husk.window.window
 import std.toml as toml
 import std.toml { TomlValue }
 
@@ -339,37 +333,4 @@ fn _manifestFromToml(doc: TomlValue) -> Result<HuskManifest, string> {
     }
 
     return ok(HuskManifest(cfg, buildCfg, bundleCfg))
-}
-
-/// Manifest-driven frontend serving extensions on `Husk`.
-export extension HuskManifestExt on Husk {
-
-    /// Serves the configured frontend (`devUrl` when `useDevServer` is `true`, otherwise `frontendDist` over `scheme://localhost/`).
-    fn openApp(manifest: HuskManifest, useDevServer: bool) -> Husk {
-        let b = manifest.build
-
-        if useDevServer && !b.devUrl.isEmpty {
-            return self.navigate(b.devUrl)
-        }
-
-        let distDir = resolveBundleAssetDir(b.frontendDist)
-
-        let entry = if b.spaEntry.trim().isEmpty {
-            "index.html"
-        } else {
-            b.spaEntry.trim()
-        }
-
-        let scheme = if b.scheme.trim().isEmpty {
-            "app"
-        } else {
-            b.scheme.trim().toLower()
-        }
-
-        let _ = self.registerScheme(scheme, (reqPath: string) -> Result<HuskAsset, string> => {
-            return readAssetFromDir(distDir, reqPath, true, entry)
-        })
-
-        return self.navigate("${scheme}://localhost/")
-    }
 }

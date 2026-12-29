@@ -1,6 +1,6 @@
 /// Debian `.deb` bundler for Linux Husk apps (requires `dpkg-deb`).
 
-import husk
+import husk.config.manifest { HuskManifest }
 import pace_husk.bundle.meta { PackageMeta, iconExtension, stageBundleFiles }
 import pace_husk.util { shellEscape }
 import std.io { File }

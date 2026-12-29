@@ -1,41 +1,8 @@
 /// Linux desktop entry and app-ID helpers for Wayland/GTK icon integration.
 
+export import husk.config.app_id { slugifyAppId }
 import std.env as env
 import std.io { Directory, File }
-
-export fn slugifyAppId(title: string) -> string {
-    let lower = title.trim().toLower()
-    var parts: List<string> = []
-    var prevDash = true
-    var i = 0
-
-    while i < lower.byteLen {
-        let b = lower.byteAt(i)
-        let isAlnum = b >= 97 && b <= 122 || b >= 48 && b <= 57
-
-        if isAlnum {
-            parts.push(lower.sliceBytes(i, i + 1))
-            prevDash = false
-        } else {
-            if !prevDash {
-                parts.push("-")
-                prevDash = true
-            }
-        }
-
-        i = i + 1
-    }
-
-    while parts.len > 0 && parts[parts.len - 1] == "-" {
-        let _ = parts.removeAt(parts.len - 1)
-    }
-
-    if parts.len == 0 {
-        return "husk-app"
-    }
-
-    return parts.join("")
-}
 
 export fn resolveAbsIconPath(iconPath: string) -> string {
     if iconPath.isEmpty {

@@ -1,6 +1,6 @@
 /// Shared shell and manifest helpers for the `husk` CLI.
 
-import husk
+import husk.config.manifest { HuskManifest }
 import std.io { File }
 
 export fn shellEscape(s: string) -> string {

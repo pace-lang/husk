@@ -1,9 +1,11 @@
 export import husk.app
+export import husk.config.app_id
 export import husk.config.config
 export import husk.config.manifest
 export import husk.event.event
 export import husk.ipc.ipc
 export import husk.ipc.reply
+export import husk.manifest_ext
 export import husk.platform.backend
 export import husk.platform.factory
 export import husk.protocol.asset

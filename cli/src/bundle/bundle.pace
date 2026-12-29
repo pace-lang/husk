@@ -1,6 +1,6 @@
 /// `husk bundle [--target tar|deb|appimage|all]` — builds and packages a Husk app.
 
-import husk
+import husk.config.manifest { HuskManifest }
 import pace_husk.build { runBuild }
 import pace_husk.bundle.appimage { bundleAppImage }
 import pace_husk.bundle.deb { bundleDeb }

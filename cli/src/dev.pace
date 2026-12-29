@@ -1,6 +1,6 @@
 /// `husk dev` — starts `beforeDevCommand`, waits for `devUrl`, and runs `HUSK_DEV=1 pace run`.
 
-import husk
+import husk.config.manifest { HuskManifest }
 import pace_husk.util { shellEscape }
 import std.process as process
 

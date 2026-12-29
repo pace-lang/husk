@@ -1,7 +1,7 @@
 /// Package metadata and architecture helpers for `husk bundle`.
 
-import husk
-import husk.platform.linux.desktop { slugifyAppId }
+import husk.config.app_id { slugifyAppId }
+import husk.config.manifest { HuskManifest }
 import pace_husk.util { shellEscape }
 import std.io { Directory, File }
 import std.process as process

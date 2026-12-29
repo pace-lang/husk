@@ -559,6 +559,7 @@ export class LinuxWebKitBackend with HuskBackend {
     var _maxWidth: int
     var _maxHeight: int
     var _bindingScript: string
+    var _bindingDirty: bool
     var _userInitScripts: List<string>
     var _callbacks: HuskBackendCallbacks
     var _trayIndicator: Ptr
@@ -584,6 +585,7 @@ export class LinuxWebKitBackend with HuskBackend {
         self._maxWidth = 0
         self._maxHeight = 0
         self._bindingScript = ""
+        self._bindingDirty = false
         self._userInitScripts = []
         self._callbacks = callbacks
         self._trayIndicator = Ptr.zero()
@@ -629,8 +631,17 @@ export class LinuxWebKitBackend with HuskBackend {
         }
     }
 
+    fn _flushBindingScript() -> Unit {
+        if self._bindingDirty {
+            self._bindingDirty = false
+            self._rebuildInitScripts()
+        }
+    }
+
     fn runLoop() -> Unit {
         if !self._closed {
+            self._flushBindingScript()
+
             unsafe {
                 gtk_main()
             }
@@ -941,6 +952,8 @@ export class LinuxWebKitBackend with HuskBackend {
 
     fn navigate(url: string) -> Unit {
         if !self._closed && !self._webView.isNull() {
+            self._flushBindingScript()
+
             unsafe {
                 webkit_web_view_load_uri(self._webView, url.asCStr())
             }
@@ -949,6 +962,8 @@ export class LinuxWebKitBackend with HuskBackend {
 
     fn setHtml(html: string, baseUrl: string) -> Unit {
         if !self._closed && !self._webView.isNull() {
+            self._flushBindingScript()
+
             unsafe {
                 webkit_web_view_load_html(self._webView, html.asCStr(), baseUrl.asCStr())
             }
@@ -957,6 +972,8 @@ export class LinuxWebKitBackend with HuskBackend {
 
     fn reload() -> Unit {
         if !self._closed && !self._webView.isNull() {
+            self._flushBindingScript()
+
             unsafe {
                 webkit_web_view_reload(self._webView)
             }
@@ -1078,7 +1095,7 @@ export class LinuxWebKitBackend with HuskBackend {
     fn setBindingScript(js: string) -> Unit {
         if !self._closed && !self._ucm.isNull() {
             self._bindingScript = js
-            self._rebuildInitScripts()
+            self._bindingDirty = true
         }
     }
 

@@ -1,6 +1,6 @@
 /// `husk build` — runs `beforeBuildCommand`, verifies `frontendDist`, and runs `pace build`.
 
-import husk
+import husk.config.manifest { HuskManifest }
 import std.io { File }
 import std.process as process
 

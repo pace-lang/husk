@@ -1,6 +1,6 @@
 /// Linux AppImage bundler (requires `appimagetool` on `PATH`).
 
-import husk
+import husk.config.manifest { HuskManifest }
 import pace_husk.bundle.meta { PackageMeta, stageBundleFiles }
 import pace_husk.util { shellEscape }
 import std.io { Directory, File }
