@@ -1,4 +1,4 @@
-import { Play, Plus, Square, Trash2, Zap } from "lucide-react"
+import { Download, Play, Plus, Square, Trash2, Upload, Zap } from "lucide-react"
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -82,17 +82,112 @@ export function RulesPanel({
     }
   }
 
+  async function handleExportRules() {
+    const exported = {
+      version: 1,
+      listeners: listeners.map((l) => ({
+        name: l.name,
+        protocol: l.protocol,
+        listenPort: l.listenPort,
+        targetHost: l.targetHost,
+        targetPort: l.targetPort,
+        delayMs: l.delayMs,
+        dropRatePct: l.dropRatePct,
+        forceStatus: l.forceStatus,
+      })),
+    }
+    const blob = new Blob([JSON.stringify(exported, null, 2)], {
+      type: "application/json",
+    })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement("a")
+    a.href = url
+    a.download = "paceman-rules.json"
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  function handleImportRules() {
+    const input = document.createElement("input")
+    input.type = "file"
+    input.accept = ".json"
+    input.onchange = async () => {
+      const file = input.files?.[0]
+      if (!file) return
+      try {
+        const parsed = JSON.parse(await file.text()) as {
+          listeners?: Array<{
+            name?: string
+            protocol?: ProxyProtocol
+            listenPort?: number
+            targetHost?: string
+            targetPort?: number
+            delayMs?: number
+            dropRatePct?: number
+            forceStatus?: number
+          }>
+        }
+        if (!Array.isArray(parsed.listeners)) {
+          setErr("Invalid rules JSON: missing listeners array")
+          return
+        }
+        for (const l of parsed.listeners) {
+          if (!l.listenPort || !l.targetPort) continue
+          await onSaveListener({
+            id: 0,
+            name: l.name || "Imported Proxy",
+            protocol: l.protocol || "http",
+            listenPort: l.listenPort,
+            targetHost: l.targetHost || "127.0.0.1",
+            targetPort: l.targetPort,
+            delayMs: l.delayMs ?? 0,
+            dropRatePct: l.dropRatePct ?? 0,
+            forceStatus: l.forceStatus ?? 0,
+          })
+        }
+        setErr("")
+      } catch (e2) {
+        setErr(e2 instanceof Error ? e2.message : "Failed to import rules JSON")
+      }
+    }
+    input.click()
+  }
+
   return (
     <div className="min-h-0 flex-1 overflow-auto p-4">
       <div className="mx-auto max-w-4xl space-y-5">
-        <div>
-          <h2 className="text-sm font-semibold text-foreground">
-            Proxy Listeners &amp; Chaos Rules
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            Forward local HTTP or raw TCP traffic through Paceman to capture,
-            replay, throttle, or inject errors in real time.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">
+              Proxy Listeners &amp; Chaos Rules
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Forward local HTTP or raw TCP traffic through Paceman to capture,
+              replay, throttle, or inject errors in real time.
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 gap-1 px-2 text-xs"
+              onClick={handleImportRules}
+            >
+              <Upload className="size-3" />
+              Import JSON
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 gap-1 px-2 text-xs"
+              onClick={() => void handleExportRules()}
+            >
+              <Download className="size-3" />
+              Export JSON
+            </Button>
+          </div>
         </div>
 
         {/* Create listener form */}

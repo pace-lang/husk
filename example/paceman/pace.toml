@@ -19,8 +19,8 @@ minHeight = 560
 centered = true
 maximized = true
 decorated = false
-devTools = true
-backgroundColor = "#111113"
+devTools = false
+backgroundColor = "#141414"
 
 [tool.husk.build]
 devUrl = "http://localhost:3000"

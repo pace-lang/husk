@@ -1,5 +1,7 @@
 import {
   ArrowUpRight,
+  Check,
+  Copy,
   Loader2,
   Play,
   RefreshCw,
@@ -22,6 +24,12 @@ import {
   type ProxyListenerItem,
   type WsFrameItem,
 } from "@/lib/husk"
+import {
+  computeLineDiff,
+  toCurlSnippet,
+  toFetchSnippet,
+  toPaceHttpSnippet,
+} from "@/lib/snippets"
 
 const METHOD_BADGE: Record<string, string> = {
   GET: "text-emerald-400",
@@ -108,6 +116,24 @@ export function TrafficPanel({
   const [injectDir, setInjectDir] = useState<"c2s" | "s2c">("c2s")
   const [injectPayload, setInjectPayload] = useState("")
   const [isInjecting, setIsInjecting] = useState(false)
+  const [copiedKind, setCopiedKind] = useState<string | null>(null)
+
+  async function copySnippet(kind: "curl" | "fetch" | "pace") {
+    if (!detail) return
+    const text =
+      kind === "curl"
+        ? toCurlSnippet(detail, replayBody)
+        : kind === "fetch"
+          ? toFetchSnippet(detail, replayBody)
+          : toPaceHttpSnippet(detail, replayBody)
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedKind(kind)
+      setTimeout(() => setCopiedKind(null), 1500)
+    } catch {
+      // ignore clipboard errors
+    }
+  }
   const [replayBody, setReplayBody] = useState("")
   const [replayRes, setReplayRes] = useState<HttpSendResponse | null>(null)
   const [isReplaying, setIsReplaying] = useState(false)
@@ -412,7 +438,23 @@ export function TrafficPanel({
                   </span>
                 </div>
                 {detail.protocol === "http" && (
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {(["curl", "fetch", "pace"] as const).map((kind) => (
+                      <Button
+                        key={kind}
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 gap-1 px-2 text-[11px]"
+                        onClick={() => void copySnippet(kind)}
+                      >
+                        {copiedKind === kind ? (
+                          <Check className="size-3 text-emerald-400" />
+                        ) : (
+                          <Copy className="size-3" />
+                        )}
+                        {kind === "curl" ? "curl" : kind === "fetch" ? "fetch()" : "Pace"}
+                      </Button>
+                    ))}
                     <Button
                       size="sm"
                       variant="outline"
@@ -438,6 +480,25 @@ export function TrafficPanel({
                   </div>
                 )}
               </div>
+
+              {/* Latency breakdown bar (P6) */}
+              {detail.protocol === "http" && (
+                <div className="flex items-center gap-3 border-b bg-background/40 px-3 py-1.5 text-[10px] text-muted-foreground">
+                  <span className="shrink-0 font-medium">Latency</span>
+                  <div className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full bg-sky-500/80"
+                      style={{
+                        width: `${Math.min(100, Math.max(4, (detail.durationMs / Math.max(detail.durationMs, replayRes?.durationMs ?? 1, 50)) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                  <span className="shrink-0 tabular-nums text-foreground">
+                    {detail.durationMs} ms
+                    {replayRes ? ` (replay: ${replayRes.durationMs} ms)` : ""}
+                  </span>
+                </div>
+              )}
 
               {errorMsg && (
                 <div className="border-b bg-rose-500/10 px-3 py-1.5 text-xs text-rose-300">
@@ -625,35 +686,69 @@ export function TrafficPanel({
                     {!replayRes ? (
                       <p className="font-sans text-xs text-muted-foreground">
                         Click <strong>Replay</strong> to re-send this request
-                        and compare the new response side-by-side.
+                        and inspect a line-by-line diff.
                       </p>
+                    ) : replayRes.error ? (
+                      <div className="rounded border border-rose-500/30 bg-rose-500/10 p-2 text-rose-300">
+                        REPLAY ERROR: {replayRes.error}
+                      </div>
                     ) : (
-                      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between font-sans text-[11px] font-semibold">
-                            <span className="text-muted-foreground">
-                              Original
-                            </span>
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between font-sans text-[11px]">
+                          <div className="flex items-center gap-3">
                             <span className={statusClass(detail.status)}>
-                              {detail.status} · {detail.durationMs}ms
+                              Original: {detail.status} · {detail.durationMs}ms
                             </span>
-                          </div>
-                          <pre className="max-h-[380px] overflow-auto rounded border bg-background p-2 whitespace-pre-wrap break-all">
-                            {detail.responseBody || "(empty)"}
-                          </pre>
-                        </div>
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between font-sans text-[11px] font-semibold">
-                            <span className="text-sky-400">Replay</span>
                             <span className={statusClass(replayRes.status)}>
-                              {replayRes.status} · {replayRes.durationMs}ms
+                              Replay: {replayRes.status} · {replayRes.durationMs}ms
                             </span>
                           </div>
-                          <pre className="max-h-[380px] overflow-auto rounded border border-sky-500/30 bg-background p-2 whitespace-pre-wrap break-all">
-                            {replayRes.error
-                              ? `ERROR: ${replayRes.error}`
-                              : replayRes.body || "(empty)"}
-                          </pre>
+                          {(() => {
+                            const lines = computeLineDiff(
+                              detail.responseBody || "",
+                              replayRes.body || "",
+                            )
+                            const added = lines.filter((l) => l.type === "add").length
+                            const removed = lines.filter((l) => l.type === "del").length
+                            return (
+                              <span className="tabular-nums text-muted-foreground">
+                                <span className="text-emerald-400">+{added}</span>{" "}
+                                <span className="text-rose-400">-{removed}</span>
+                              </span>
+                            )
+                          })()}
+                        </div>
+                        <div className="max-h-[420px] overflow-auto rounded border bg-background">
+                          {computeLineDiff(
+                            detail.responseBody || "",
+                            replayRes.body || "",
+                          ).map((line, idx) => (
+                            <div
+                              key={idx}
+                              className={`flex gap-2 px-2 py-0.5 whitespace-pre-wrap break-all ${
+                                line.type === "add"
+                                  ? "bg-emerald-500/15 text-emerald-200"
+                                  : line.type === "del"
+                                    ? "bg-rose-500/15 text-rose-200"
+                                    : "text-muted-foreground"
+                              }`}
+                            >
+                              <span className="w-8 shrink-0 select-none text-right opacity-50 tabular-nums">
+                                {line.oldLine ?? ""}
+                              </span>
+                              <span className="w-8 shrink-0 select-none text-right opacity-50 tabular-nums">
+                                {line.newLine ?? ""}
+                              </span>
+                              <span className="w-3 shrink-0 select-none font-bold">
+                                {line.type === "add"
+                                  ? "+"
+                                  : line.type === "del"
+                                    ? "-"
+                                    : " "}
+                              </span>
+                              <span className="flex-1">{line.text || " "}</span>
+                            </div>
+                          ))}
                         </div>
                       </div>
                     )}

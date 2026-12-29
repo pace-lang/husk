@@ -9,7 +9,7 @@ import {
   Sparkles,
   Upload,
 } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { AuthPanel, type AuthMode } from "@/components/auth-panel"
 import {
@@ -22,10 +22,16 @@ import {
 import { KeyValueEditor, emptyKvRow } from "@/components/key-value-editor"
 import { RequestTabBar } from "@/components/request-tabs"
 import { ResponseViewer } from "@/components/response-viewer"
-import { RulesPanel } from "@/components/rules-panel"
 import { StudioSidebar } from "@/components/sidebar"
+import { AppRail } from "@/components/app-rail"
 import { Titlebar, type AppMode } from "@/components/titlebar"
-import { TrafficPanel } from "@/components/traffic-panel"
+
+const RulesPanel = lazy(() =>
+  import("@/components/rules-panel").then((m) => ({ default: m.RulesPanel })),
+)
+const TrafficPanel = lazy(() =>
+  import("@/components/traffic-panel").then((m) => ({ default: m.TrafficPanel })),
+)
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -267,7 +273,6 @@ function PacemanApp() {
   useEffect(() => {
     if (!ipcConnected) return
     void refreshListeners()
-    void refreshProxyEvents()
     return subscribeHuskEvent("proxy:batch", (payload) => {
       const batch = Array.isArray(payload)
         ? (payload as ProxyEventSummary[])
@@ -275,7 +280,13 @@ function PacemanApp() {
       if (!batch || batch.length === 0) return
       setProxyEvents((prev) => [...batch.slice().reverse(), ...prev].slice(0, 500))
     })
-  }, [ipcConnected, refreshListeners, refreshProxyEvents])
+  }, [ipcConnected, refreshListeners])
+
+  // Defer loading captured proxy events until the Traffic tab is opened
+  useEffect(() => {
+    if (!ipcConnected || appMode !== "traffic") return
+    void refreshProxyEvents()
+  }, [ipcConnected, appMode, refreshProxyEvents])
 
   const handleSaveListener = useCallback(
     async (payload: {
@@ -826,8 +837,6 @@ function PacemanApp() {
         splitLayout={splitLayout}
         isMaximized={isMaximized}
         appMode={appMode}
-        activeProxyCount={runningListenerIds.size}
-        onChangeMode={setAppMode}
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
         onToggleSplit={() =>
           setSplitLayout((l) => (l === "horizontal" ? "vertical" : "horizontal"))
@@ -835,31 +844,54 @@ function PacemanApp() {
         onWindowAction={handleWindowAction}
       />
 
-      {/* Main Workspace */}
+      {/* Main Workspace with UniPace-style left icon rail */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <AppRail
+          appMode={appMode}
+          activeProxyCount={runningListenerIds.size}
+          onChangeMode={setAppMode}
+        />
+
       {appMode === "traffic" ? (
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <TrafficPanel
-            ipcConnected={ipcConnected}
-            listeners={proxyListeners}
-            runningIds={runningListenerIds}
-            events={proxyEvents}
-            onToggleListener={(l) => void handleToggleListener(l)}
-            onRefreshEvents={(ft, proto) => void refreshProxyEvents(ft, proto)}
-            onClearEvents={handleClearProxyEvents}
-            onOpenInClient={handleOpenCapturedInClient}
-            onGoToRules={() => setAppMode("rules")}
-          />
+          <Suspense
+            fallback={
+              <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">
+                Loading Traffic Inspector…
+              </div>
+            }
+          >
+            <TrafficPanel
+              ipcConnected={ipcConnected}
+              listeners={proxyListeners}
+              runningIds={runningListenerIds}
+              events={proxyEvents}
+              onToggleListener={(l) => void handleToggleListener(l)}
+              onRefreshEvents={(ft, proto) => void refreshProxyEvents(ft, proto)}
+              onClearEvents={handleClearProxyEvents}
+              onOpenInClient={handleOpenCapturedInClient}
+              onGoToRules={() => setAppMode("rules")}
+            />
+          </Suspense>
         </div>
       ) : appMode === "rules" ? (
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <RulesPanel
-            listeners={proxyListeners}
-            runningIds={runningListenerIds}
-            onSaveListener={handleSaveListener}
-            onDeleteListener={handleDeleteListener}
-            onToggleListener={handleToggleListener}
-            onUpdateChaos={handleUpdateChaos}
-          />
+          <Suspense
+            fallback={
+              <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">
+                Loading Proxy Rules…
+              </div>
+            }
+          >
+            <RulesPanel
+              listeners={proxyListeners}
+              runningIds={runningListenerIds}
+              onSaveListener={handleSaveListener}
+              onDeleteListener={handleDeleteListener}
+              onToggleListener={handleToggleListener}
+              onUpdateChaos={handleUpdateChaos}
+            />
+          </Suspense>
         </div>
       ) : (
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -1125,6 +1157,7 @@ function PacemanApp() {
         </main>
       </div>
       )}
+      </div>
 
       {/* Bottom Status Bar */}
       <footer className="flex h-7 shrink-0 items-center justify-between border-t bg-card px-3 text-[11px] text-muted-foreground select-none">
