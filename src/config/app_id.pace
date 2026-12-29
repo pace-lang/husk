@@ -1,5 +1,4 @@
 /// Platform-neutral app-ID slugification helper.
-
 export fn slugifyAppId(title: string) -> string {
     let lower = title.trim().toLower()
     var parts: List<string> = []

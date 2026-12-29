@@ -20,7 +20,8 @@ export class HuskBackendCallbacks {
         onClosed: () -> Unit,
         onSchemeRequest: (HuskSchemeRequest) -> Result<HuskAsset, string>,
         onBeforeClose: () -> bool = () -> bool => true,
-        onNavigationStarted: () -> Unit = () -> Unit => {}
+        onNavigationStarted: () -> Unit = () -> Unit => {
+        }
     ) {
         self.onScriptMessage = onScriptMessage
         self.onTitleChanged = onTitleChanged

@@ -257,7 +257,6 @@ export fn readAssetFromDir(
                     let entryBytes = File.readBytes(entryPath)?
                     return ok(HuskAsset.fromBytes(entryBytes, mimeTypeForPath(entryRel)))
                 }
-
                 return error("Asset path is a directory: ${rel}")
             }
         }
@@ -273,7 +272,6 @@ export fn readAssetFromDir(
                 let entryBytes = File.readBytes(entryPath)?
                 return ok(HuskAsset.fromBytes(entryBytes, mimeTypeForPath(entryRel)))
             }
-
             return error(readErr)
         }
     }

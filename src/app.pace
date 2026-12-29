@@ -7,7 +7,6 @@ import husk.platform.factory { createBackend }
 import husk.protocol.asset { HuskAsset, HuskSchemeRequest }
 import husk.scope.scope { isAllowedExternalUrl }
 import std.json as json
-import std.json { JsonValue }
 
 class _HuskRegistry {
     var husks: Map<int, Husk>
@@ -301,8 +300,10 @@ export class Husk {
     fn setTray(
         tooltip: string,
         iconPath: string = "",
-        onShow: () -> Unit = () -> Unit => {},
-        onQuit: () -> Unit = () -> Unit => {}
+        onShow: () -> Unit = () -> Unit => {
+        },
+        onQuit: () -> Unit = () -> Unit => {
+        }
     ) -> Husk {
         if !self._closed {
             self._backend.setTray(tooltip, iconPath, onShow, onQuit)

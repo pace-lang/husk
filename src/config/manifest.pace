@@ -1,10 +1,7 @@
 /// Loads `[tool.husk]`, `[tool.husk.build]`, and `[tool.husk.bundle]` configuration from `pace.toml`.
 
 import husk.config.config { HuskConfig }
-import husk.protocol.asset {
-    resolveBundleFile,
-    resolveBundleIcon,
-}
+import husk.protocol.asset { resolveBundleFile, resolveBundleIcon }
 import std.toml as toml
 import std.toml { TomlValue }
 

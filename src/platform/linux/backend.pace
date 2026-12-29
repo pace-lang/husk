@@ -113,12 +113,12 @@ import husk.platform.linux.ffi {
     webkit_web_view_set_background_color,
     webkit_web_view_stop_loading,
 }
-import husk.platform.shared.ipc { IPC_BOOTSTRAP_JS }
 import husk.platform.linux.scheme {
     extractQuery,
     finishSchemeError,
     finishSchemeResult,
 }
+import husk.platform.shared.ipc { IPC_BOOTSTRAP_JS }
 import husk.protocol.asset { HuskAsset, HuskSchemeRequest }
 import husk.scope.scope { isAllowedExternalUrl }
 import husk.window.types { HuskFileFilter, HuskPosition, HuskSize }
@@ -1333,17 +1333,18 @@ export class LinuxWebKitBackend with HuskBackend {
             "application-x-executable"
         } else {
             let abs = resolveAbsIconPath(iconPath)
-            if abs.isEmpty { iconPath } else { abs }
+
+            if abs.isEmpty {
+                iconPath
+            } else {
+                abs
+            }
         }
 
         unsafe {
             if self._trayIndicator.isNull() {
                 let id = slugifyAppId(tooltip)
-                let ind = app_indicator_new(
-                    id.asCStr(),
-                    resolvedIcon.asCStr(),
-                    0.toI32()
-                )
+                let ind = app_indicator_new(id.asCStr(), resolvedIcon.asCStr(), 0.toI32())
 
                 if ind.isNull() {
                     return
@@ -1387,6 +1388,7 @@ export class LinuxWebKitBackend with HuskBackend {
             }
 
             app_indicator_set_title(self._trayIndicator, tooltip.asCStr())
+
             // APP_INDICATOR_STATUS_ACTIVE = 1
             app_indicator_set_status(self._trayIndicator, 1.toI32())
         }
@@ -1585,12 +1587,7 @@ export fn createLinuxBackend(config: HuskConfig, callbacks: HuskBackendCallbacks
         let deleteClosure = g_cclosure_new(_onDeleteEvent, Ptr.zero(), Ptr.zero())
 
         if !deleteClosure.isNull() {
-            let _ = g_signal_connect_closure(
-                win,
-                "delete-event".asCStr(),
-                deleteClosure,
-                0.toI32()
-            )
+            let _ = g_signal_connect_closure(win, "delete-event".asCStr(), deleteClosure, 0.toI32())
         }
 
         let _ = g_signal_connect_data(

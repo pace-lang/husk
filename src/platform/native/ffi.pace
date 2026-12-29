@@ -1,6 +1,5 @@
 /// Pace FFI bindings for the flat C ABI defined in `native/husk_native.h`
 /// (used by macOS `WKWebView` and Windows `WebView2` backends).
-
 @cfg(os = "macos")
 @link("native/libhusk_native.a")
 @link(framework: "Cocoa")
@@ -81,18 +80,8 @@ export extern "C" {
     fn husk_native_register_scheme(win: Ptr, scheme: CStr) -> Unit
     fn husk_native_scheme_finish(requestHandle: Ptr, data: Ptr, len: u64, mimeType: CStr) -> Unit
     fn husk_native_scheme_finish_error(requestHandle: Ptr, message: CStr) -> Unit
-    fn husk_native_open_file_dialog(
-        win: Ptr,
-        title: CStr,
-        filters: Ptr,
-        filterCount: c_int
-    ) -> CStr
-    fn husk_native_open_files_dialog(
-        win: Ptr,
-        title: CStr,
-        filters: Ptr,
-        filterCount: c_int
-    ) -> CStr
+    fn husk_native_open_file_dialog(win: Ptr, title: CStr, filters: Ptr, filterCount: c_int) -> CStr
+    fn husk_native_open_files_dialog(win: Ptr, title: CStr, filters: Ptr, filterCount: c_int) -> CStr
     fn husk_native_open_folder_dialog(win: Ptr, title: CStr) -> CStr
     fn husk_native_save_file_dialog(
         win: Ptr,
@@ -198,18 +187,8 @@ export extern "C" {
     fn husk_native_register_scheme(win: Ptr, scheme: CStr) -> Unit
     fn husk_native_scheme_finish(requestHandle: Ptr, data: Ptr, len: u64, mimeType: CStr) -> Unit
     fn husk_native_scheme_finish_error(requestHandle: Ptr, message: CStr) -> Unit
-    fn husk_native_open_file_dialog(
-        win: Ptr,
-        title: CStr,
-        filters: Ptr,
-        filterCount: c_int
-    ) -> CStr
-    fn husk_native_open_files_dialog(
-        win: Ptr,
-        title: CStr,
-        filters: Ptr,
-        filterCount: c_int
-    ) -> CStr
+    fn husk_native_open_file_dialog(win: Ptr, title: CStr, filters: Ptr, filterCount: c_int) -> CStr
+    fn husk_native_open_files_dialog(win: Ptr, title: CStr, filters: Ptr, filterCount: c_int) -> CStr
     fn husk_native_open_folder_dialog(win: Ptr, title: CStr) -> CStr
     fn husk_native_save_file_dialog(
         win: Ptr,
