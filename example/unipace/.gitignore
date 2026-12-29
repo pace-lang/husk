@@ -1,0 +1,6 @@
+/build
+/target
+/pace.lock
+/.pace
+web/node_modules
+web/dist

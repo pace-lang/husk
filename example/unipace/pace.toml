@@ -1,0 +1,30 @@
+[package]
+name = "unipace"
+version = "0.1.0"
+
+[environment]
+sdk = ">=0.4.0"
+
+[dependencies]
+husk = { path = "../.." }
+
+[tool.husk]
+title = "UniPace"
+icon = "assets/unipace.png"
+width = 1320
+height = 860
+minWidth = 900
+minHeight = 600
+centered = true
+maximized = true
+decorated = false
+devTools = true
+backgroundColor = "#0f1416"
+
+[tool.husk.build]
+devUrl = "http://localhost:3000"
+frontendDist = "web/dist/client"
+spaEntry = "index.html"
+scheme = "app"
+beforeDevCommand = "bun run --cwd web dev"
+beforeBuildCommand = "bun run --cwd web build"
