@@ -48,7 +48,7 @@ export default function UniPacePage() {
   const initialDoc = typeof window !== 'undefined' ? loadDocDraft() : null;
   const initialSheets = typeof window !== 'undefined' ? loadSheetsDraft() : null;
 
-  const [activeApp, setActiveApp] = createSignal<OfficeApp>('docs');
+  const [activeApp, setActiveApp] = createSignal<OfficeApp>('home');
   const [dark, setDark] = createSignal(true);
   const [ipcConnected, setIpcConnected] = createSignal(false);
   const [maximized, setMaximized] = createSignal(true);
@@ -100,12 +100,16 @@ export default function UniPacePage() {
     syncDirty(dirty);
   });
 
-  // Auto-save drafts locally
+  // Auto-save drafts locally (debounced to avoid serializing on every keystroke)
+  let docDraftTimer: ReturnType<typeof setTimeout> | undefined;
+  let sheetsDraftTimer: ReturnType<typeof setTimeout> | undefined;
   createEffect(docHtml, (html) => {
-    saveDocDraft(html, docPath());
+    if (docDraftTimer) clearTimeout(docDraftTimer);
+    docDraftTimer = setTimeout(() => saveDocDraft(html, docPath()), 400);
   });
   createEffect(sheets, (list) => {
-    saveSheetsDraft(list, sheetPath());
+    if (sheetsDraftTimer) clearTimeout(sheetsDraftTimer);
+    sheetsDraftTimer = setTimeout(() => saveSheetsDraft(list, sheetPath()), 400);
   });
 
   const activeFileName = () => {

@@ -13,7 +13,7 @@ import {
   Trash2,
   Undo2,
 } from '~/components/icons';
-import { createMemo, createSignal, For, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
 import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
 import { Separator } from '~/components/ui/separator';
@@ -28,8 +28,10 @@ import {
   formatCellValue,
   isFormulaError,
   type NumberFormat,
+  parseCellRef,
   type SheetTab,
   sheetToCsv,
+  shiftFormulaRefs,
 } from '~/lib/formula';
 import { downloadBinaryFile, downloadTextFile } from '~/lib/husk';
 
@@ -43,12 +45,18 @@ export function SheetsEditor(props: {
   onUpdateSheet: (sheet: SheetTab) => void;
   onSaveRequest: () => void;
 }) {
+  let gridRef: HTMLDivElement | undefined;
   const [selectedRow, setSelectedRow] = createSignal(0);
   const [selectedCol, setSelectedCol] = createSignal(0);
   const [rangeEnd, setRangeEnd] = createSignal<{ row: number; col: number } | null>(null);
+  const [isDragging, setIsDragging] = createSignal(false);
+  const [isFilling, setIsFilling] = createSignal(false);
+  const [fillTarget, setFillTarget] = createSignal<{ row: number; col: number } | null>(null);
   const [editingKey, setEditingKey] = createSignal<string | null>(null);
   const [renamingId, setRenamingId] = createSignal<string | null>(null);
   const [renameDraft, setRenameDraft] = createSignal('');
+  const [nameBoxEditing, setNameBoxEditing] = createSignal(false);
+  const [nameBoxDraft, setNameBoxDraft] = createSignal('');
 
   // Undo / Redo history of active sheet cells
   const [undoStack, setUndoStack] = createSignal<Record<string, CellData>[]>([]);
@@ -79,9 +87,26 @@ export function SheetsEditor(props: {
     return { r1, r2, c1, c2 };
   });
 
+  const rangeLabel = createMemo(() => {
+    const b = selectionBounds();
+    if (b.r1 === b.r2 && b.c1 === b.c2) return activeKey();
+    return `${cellKey(b.r1, b.c1)}:${cellKey(b.r2, b.c2)}`;
+  });
+
   const isInRange = (r: number, c: number) => {
     const b = selectionBounds();
     return r >= b.r1 && r <= b.r2 && c >= b.c1 && c <= b.c2;
+  };
+
+  const isInFillPreview = (r: number, c: number) => {
+    const ft = fillTarget();
+    if (!isFilling() || !ft) return false;
+    const b = selectionBounds();
+    const r1 = Math.min(b.r1, ft.row);
+    const r2 = Math.max(b.r2, ft.row);
+    const c1 = Math.min(b.c1, ft.col);
+    const c2 = Math.max(b.c2, ft.col);
+    return r >= r1 && r <= r2 && c >= c1 && c <= c2 && !isInRange(r, c);
   };
 
   const stats = createMemo(() => {
@@ -118,6 +143,10 @@ export function SheetsEditor(props: {
       avg: count > 0 ? Number((sum / count).toFixed(4)) : 0,
     };
   });
+
+  function focusGrid() {
+    gridRef?.focus({ preventScroll: true });
+  }
 
   function pushUndo() {
     setUndoStack((prev) => [...prev.slice(-39), structuredClone(activeSheet().cells)]);
@@ -170,6 +199,136 @@ export function SheetsEditor(props: {
     props.onUpdateSheet({ ...sheet, cells: nextCells });
   }
 
+  function clearSelection() {
+    pushUndo();
+    const sheet = activeSheet();
+    const b = selectionBounds();
+    const nextCells = { ...sheet.cells };
+    for (let r = b.r1; r <= b.r2; r++) {
+      for (let c = b.c1; c <= b.c2; c++) {
+        const k = cellKey(r, c);
+        if (nextCells[k]?.style) nextCells[k] = { ...nextCells[k], raw: '' };
+        else delete nextCells[k];
+      }
+    }
+    props.onUpdateSheet({ ...sheet, cells: nextCells });
+  }
+
+  function applyFill() {
+    const ft = fillTarget();
+    if (!ft) return;
+    const b = selectionBounds();
+    const sheet = activeSheet();
+    const srcH = b.r2 - b.r1 + 1;
+    const srcW = b.c2 - b.c1 + 1;
+    const r1 = Math.min(b.r1, ft.row);
+    const r2 = Math.max(b.r2, ft.row);
+    const c1 = Math.min(b.c1, ft.col);
+    const c2 = Math.max(b.c2, ft.col);
+    if (r1 === b.r1 && r2 === b.r2 && c1 === b.c1 && c2 === b.c2) return;
+
+    pushUndo();
+    const nextCells = { ...sheet.cells };
+    for (let r = r1; r <= r2; r++) {
+      for (let c = c1; c <= c2; c++) {
+        if (r >= b.r1 && r <= b.r2 && c >= b.c1 && c <= b.c2) continue;
+        const srcR = b.r1 + (((r - b.r1) % srcH) + srcH) % srcH;
+        const srcC = b.c1 + (((c - b.c1) % srcW) + srcW) % srcW;
+        const srcCell = sheet.cells[cellKey(srcR, srcC)];
+        const destKey = cellKey(r, c);
+        if (srcCell) {
+          nextCells[destKey] = {
+            raw: shiftFormulaRefs(srcCell.raw, r - srcR, c - srcC),
+            style: srcCell.style ? { ...srcCell.style } : undefined,
+          };
+        } else {
+          delete nextCells[destKey];
+        }
+      }
+    }
+    props.onUpdateSheet({ ...sheet, cells: nextCells });
+    setSelectedRow(r1);
+    setSelectedCol(c1);
+    setRangeEnd({ row: r2, col: c2 });
+  }
+
+  function selectionToTsv(): string {
+    const b = selectionBounds();
+    const sheet = activeSheet();
+    const lines: string[] = [];
+    for (let r = b.r1; r <= b.r2; r++) {
+      const row: string[] = [];
+      for (let c = b.c1; c <= b.c2; c++) {
+        row.push(sheet.cells[cellKey(r, c)]?.raw ?? '');
+      }
+      lines.push(row.join('\t'));
+    }
+    return lines.join('\n');
+  }
+
+  function pasteTsv(text: string) {
+    const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+    if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+    if (lines.length === 0) return;
+
+    const sheet = activeSheet();
+    pushUndo();
+    const nextCells = { ...sheet.cells };
+    const startR = selectionBounds().r1;
+    const startC = selectionBounds().c1;
+    let maxR = startR;
+    let maxC = startC;
+    lines.forEach((line, dr) => {
+      const cols = line.split('\t');
+      cols.forEach((val, dc) => {
+        const r = startR + dr;
+        const c = startC + dc;
+        if (r >= sheet.rows || c >= sheet.cols) return;
+        const k = cellKey(r, c);
+        const existing = nextCells[k];
+        if (val === '' && !existing?.style) delete nextCells[k];
+        else nextCells[k] = { ...existing, raw: val };
+        if (r > maxR) maxR = r;
+        if (c > maxC) maxC = c;
+      });
+    });
+    props.onUpdateSheet({ ...sheet, cells: nextCells });
+    setSelectedRow(startR);
+    setSelectedCol(startC);
+    setRangeEnd(maxR !== startR || maxC !== startC ? { row: maxR, col: maxC } : null);
+  }
+
+  // Global mouseup to end drag-select or fill-drag
+  createEffect(
+    () => true,
+    () => {
+      const onUp = () => {
+        if (isFilling()) {
+          applyFill();
+          setIsFilling(false);
+          setFillTarget(null);
+        }
+        if (isDragging()) {
+          setIsDragging(false);
+        }
+      };
+      window.addEventListener('mouseup', onUp);
+      return () => window.removeEventListener('mouseup', onUp);
+    },
+  );
+
+  function commitNameBox() {
+    const ref = parseCellRef(nameBoxDraft());
+    const sheet = activeSheet();
+    if (ref && ref.row < sheet.rows && ref.col < sheet.cols) {
+      setSelectedRow(ref.row);
+      setSelectedCol(ref.col);
+      setRangeEnd(null);
+    }
+    setNameBoxEditing(false);
+    focusGrid();
+  }
+
   async function handleExportXlsx() {
     const XLSX = await import('xlsx');
     const wb = XLSX.utils.book_new();
@@ -220,80 +379,94 @@ export function SheetsEditor(props: {
     window.addEventListener('mouseup', onUp);
   }
 
-  function handleKeyDown(e: KeyboardEvent, r: number, c: number) {
+  function moveCursor(dRow: number, dCol: number, extend: boolean) {
     const sheet = activeSheet();
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    if (extend) {
+      const cur = rangeEnd() ?? { row: selectedRow(), col: selectedCol() };
+      setRangeEnd({
+        row: Math.max(0, Math.min(sheet.rows - 1, cur.row + dRow)),
+        col: Math.max(0, Math.min(sheet.cols - 1, cur.col + dCol)),
+      });
+    } else {
+      setSelectedRow((r) => Math.max(0, Math.min(sheet.rows - 1, r + dRow)));
+      setSelectedCol((c) => Math.max(0, Math.min(sheet.cols - 1, c + dCol)));
+      setRangeEnd(null);
+    }
+  }
+
+  function handleGridKeyDown(e: KeyboardEvent) {
+    if (editingKey() !== null) return;
+    const sheet = activeSheet();
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+
+    if (mod && k === 's') {
       e.preventDefault();
       props.onSaveRequest();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && editingKey() !== cellKey(r, c)) {
+    if (mod && k === 'a') {
+      e.preventDefault();
+      setSelectedRow(0);
+      setSelectedCol(0);
+      setRangeEnd({ row: sheet.rows - 1, col: sheet.cols - 1 });
+      return;
+    }
+    if (mod && k === 'z') {
       e.preventDefault();
       if (e.shiftKey) handleRedo();
       else handleUndo();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && editingKey() !== cellKey(r, c)) {
+    if (mod && k === 'y') {
       e.preventDefault();
       handleRedo();
       return;
     }
-
-    if (editingKey() === cellKey(r, c)) {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        setEditingKey(null);
-        setSelectedRow(Math.min(sheet.rows - 1, r + 1));
-        setRangeEnd(null);
-      } else if (e.key === 'Tab') {
-        e.preventDefault();
-        setEditingKey(null);
-        setSelectedCol(Math.min(sheet.cols - 1, c + 1));
-        setRangeEnd(null);
-      } else if (e.key === 'Escape') {
-        setEditingKey(null);
-      }
+    if (mod && k === 'c') {
+      e.preventDefault();
+      void navigator.clipboard?.writeText(selectionToTsv());
+      return;
+    }
+    if (mod && k === 'x') {
+      e.preventDefault();
+      void navigator.clipboard?.writeText(selectionToTsv());
+      clearSelection();
+      return;
+    }
+    if (mod && k === 'v') {
+      // Handled by native onPaste event for full compatibility
       return;
     }
 
-    if (e.key === 'ArrowDown' || e.key === 'Enter') {
+    if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (e.key === 'Enter') {
-        pushUndo();
-        setEditingKey(cellKey(r, c));
-      } else {
-        setSelectedRow(Math.min(sheet.rows - 1, r + 1));
-        setRangeEnd(null);
-      }
+      moveCursor(1, 0, e.shiftKey);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setSelectedRow(Math.max(0, r - 1));
-      setRangeEnd(null);
-    } else if (e.key === 'ArrowRight' || e.key === 'Tab') {
+      moveCursor(-1, 0, e.shiftKey);
+    } else if (e.key === 'ArrowRight') {
       e.preventDefault();
-      setSelectedCol(Math.min(sheet.cols - 1, c + 1));
-      setRangeEnd(null);
+      moveCursor(0, 1, e.shiftKey);
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
-      setSelectedCol(Math.max(0, c - 1));
-      setRangeEnd(null);
-    } else if (e.key === 'Backspace' || e.key === 'Delete') {
+      moveCursor(0, -1, e.shiftKey);
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      moveCursor(0, e.shiftKey ? -1 : 1, false);
+    } else if (e.key === 'Enter' || e.key === 'F2') {
       e.preventDefault();
       pushUndo();
-      const b = selectionBounds();
-      const nextCells = { ...sheet.cells };
-      for (let rr = b.r1; rr <= b.r2; rr++) {
-        for (let cc = b.c1; cc <= b.c2; cc++) {
-          const k = cellKey(rr, cc);
-          if (nextCells[k]?.style) nextCells[k] = { ...nextCells[k], raw: '' };
-          else delete nextCells[k];
-        }
-      }
-      props.onUpdateSheet({ ...sheet, cells: nextCells });
-    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      setEditingKey(activeKey());
+    } else if (e.key === 'Backspace' || e.key === 'Delete') {
+      e.preventDefault();
+      clearSelection();
+    } else if (e.key === 'Escape') {
+      setRangeEnd(null);
+    } else if (e.key.length === 1 && !mod && !e.altKey) {
       pushUndo();
-      setEditingKey(cellKey(r, c));
-      setCellRaw(cellKey(r, c), e.key);
+      setEditingKey(activeKey());
+      setCellRaw(activeKey(), e.key);
     }
   }
 
@@ -433,14 +606,14 @@ export function SheetsEditor(props: {
                 {...p}
                 variant="ghost"
                 size="icon-sm"
-                onClick={() => setCellRaw(activeKey(), '', true)}
-                aria-label="Clear cell"
+                onClick={clearSelection}
+                aria-label="Clear selection"
               >
                 <Eraser class="size-3.5" />
               </Button>
             )}
           />
-          <TooltipContent>Clear cell</TooltipContent>
+          <TooltipContent>Clear selection (Del)</TooltipContent>
         </Tooltip>
         <Separator orientation="vertical" class="mx-1 h-5" />
         <Button
@@ -485,11 +658,40 @@ export function SheetsEditor(props: {
         </div>
       </div>
 
-      {/* Formula Bar */}
+      {/* Formula Bar with Editable Name Box */}
       <div class="flex h-8 shrink-0 items-center border-b border-border bg-card/60">
-        <div class="flex h-full w-16 shrink-0 items-center justify-center border-r border-border text-xs font-semibold tabular-nums text-foreground">
-          {activeKey()}
-        </div>
+        <Show
+          when={nameBoxEditing()}
+          fallback={
+            <button
+              type="button"
+              onClick={() => {
+                setNameBoxDraft(activeKey());
+                setNameBoxEditing(true);
+              }}
+              title="Click to jump to a cell (e.g. D10)"
+              class="flex h-full min-w-20 shrink-0 items-center justify-center border-r border-border px-2 text-xs font-semibold tabular-nums text-foreground hover:bg-accent"
+            >
+              {rangeLabel()}
+            </button>
+          }
+        >
+          <input
+            type="text"
+            autofocus
+            value={nameBoxDraft()}
+            onInput={(e) => setNameBoxDraft(e.currentTarget.value)}
+            onBlur={commitNameBox}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitNameBox();
+              if (e.key === 'Escape') {
+                setNameBoxEditing(false);
+                focusGrid();
+              }
+            }}
+            class="h-full w-20 shrink-0 border-r border-border bg-background px-2 text-center font-mono text-xs text-foreground outline-none"
+          />
+        </Show>
         <div class="flex h-full w-8 shrink-0 items-center justify-center border-r border-border text-xs italic text-muted-foreground">
           fx
         </div>
@@ -502,7 +704,8 @@ export function SheetsEditor(props: {
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
-              setSelectedRow((r) => Math.min(activeSheet().rows - 1, r + 1));
+              moveCursor(1, 0, false);
+              focusGrid();
             }
           }}
           class="h-full flex-1 rounded-none border-0 bg-transparent font-mono text-xs shadow-none focus-visible:ring-0"
@@ -510,25 +713,55 @@ export function SheetsEditor(props: {
       </div>
 
       {/* Spreadsheet Grid */}
-      <div class="min-h-0 min-w-0 flex-1 overflow-auto">
+      <div
+        ref={gridRef}
+        tabIndex={0}
+        onKeyDown={handleGridKeyDown}
+        onPaste={(e) => {
+          if (editingKey() !== null) return;
+          const text = e.clipboardData?.getData('text/plain');
+          if (text) {
+            e.preventDefault();
+            pasteTsv(text);
+          }
+        }}
+        class="min-h-0 min-w-0 flex-1 overflow-auto outline-none select-none"
+      >
         <table class="w-max min-w-full table-fixed border-collapse text-xs">
           <thead class="sticky top-0 z-10">
             <tr>
-              <th class="sticky left-0 z-20 h-7 w-12 border-r border-b border-border bg-muted" />
+              <th
+                onClick={() => {
+                  const s = activeSheet();
+                  setSelectedRow(0);
+                  setSelectedCol(0);
+                  setRangeEnd({ row: s.rows - 1, col: s.cols - 1 });
+                  focusGrid();
+                }}
+                title="Select all cells (Ctrl+A)"
+                class="sticky left-0 z-20 h-7 w-12 cursor-pointer border-r border-b border-border bg-muted hover:bg-accent"
+              />
               <For each={colIndices()}>
                 {(c) => (
                   <th
                     style={{ width: `${activeSheet().colWidths?.[c] ?? 120}px` }}
-                    class={`relative h-7 border-r border-b border-border px-2 text-center text-[11px] font-medium select-none ${
+                    onClick={() => {
+                      setSelectedRow(0);
+                      setSelectedCol(c);
+                      setRangeEnd({ row: activeSheet().rows - 1, col: c });
+                      focusGrid();
+                    }}
+                    title={`Select column ${colIndexToLetter(c)}`}
+                    class={`relative h-7 cursor-pointer border-r border-b border-border px-2 text-center text-[11px] font-medium select-none ${
                       c >= selectionBounds().c1 && c <= selectionBounds().c2
-                        ? 'bg-primary/15 text-primary'
-                        : 'bg-muted text-muted-foreground'
+                        ? 'bg-primary/20 text-primary'
+                        : 'bg-muted text-muted-foreground hover:bg-accent'
                     }`}
                   >
                     {colIndexToLetter(c)}
                     <div
                       onMouseDown={(e) => startColResize(e, c)}
-                      class="absolute top-0 right-0 h-full w-1.5 cursor-col-resize hover:bg-primary/50"
+                      class="absolute top-0 right-0 h-full w-1.5 cursor-col-resize hover:bg-primary/60"
                       title="Drag to resize column"
                     />
                   </th>
@@ -541,10 +774,17 @@ export function SheetsEditor(props: {
               {(r) => (
                 <tr>
                   <td
-                    class={`sticky left-0 z-10 h-7 border-r border-b border-border px-2 text-center text-[11px] tabular-nums select-none ${
+                    onClick={() => {
+                      setSelectedRow(r);
+                      setSelectedCol(0);
+                      setRangeEnd({ row: r, col: activeSheet().cols - 1 });
+                      focusGrid();
+                    }}
+                    title={`Select row ${r + 1}`}
+                    class={`sticky left-0 z-10 h-7 cursor-pointer border-r border-b border-border px-2 text-center text-[11px] tabular-nums select-none ${
                       r >= selectionBounds().r1 && r <= selectionBounds().r2
-                        ? 'bg-primary/15 font-medium text-primary'
-                        : 'bg-muted text-muted-foreground'
+                        ? 'bg-primary/20 font-medium text-primary'
+                        : 'bg-muted text-muted-foreground hover:bg-accent'
                     }`}
                   >
                     {r + 1}
@@ -553,23 +793,46 @@ export function SheetsEditor(props: {
                     {(c) => {
                       const key = cellKey(r, c);
                       const cell = () => activeSheet().cells[key];
+                      const b = selectionBounds;
                       const isActive = () => selectedRow() === r && selectedCol() === c;
                       const inSel = () => isInRange(r, c);
+                      const inFill = () => isInFillPreview(r, c);
                       const isEditing = () => editingKey() === key;
+                      const isFillCorner = () =>
+                        !isEditing() && r === b().r2 && c === b().c2;
                       const rawEval = () => evaluateCell(key, activeSheet().cells);
                       const hasErr = () => isFormulaError(rawEval());
                       const displayVal = () => formatCellValue(rawEval(), cell()?.style?.format);
 
+                      const borderClasses = () => {
+                        if (!inSel()) return '';
+                        const cls: string[] = [];
+                        if (r === b().r1) cls.push('border-t-2 border-t-primary');
+                        if (r === b().r2) cls.push('border-b-2 border-b-primary');
+                        if (c === b().c1) cls.push('border-l-2 border-l-primary');
+                        if (c === b().c2) cls.push('border-r-2 border-r-primary');
+                        return cls.join(' ');
+                      };
+
                       return (
                         <td
-                          tabIndex={0}
-                          onClick={(e) => {
+                          onMouseDown={(e) => {
+                            if (e.button !== 0 || isEditing()) return;
+                            focusGrid();
                             if (e.shiftKey) {
                               setRangeEnd({ row: r, col: c });
                             } else {
                               setSelectedRow(r);
                               setSelectedCol(c);
                               setRangeEnd(null);
+                              setIsDragging(true);
+                            }
+                          }}
+                          onMouseEnter={() => {
+                            if (isFilling()) {
+                              setFillTarget({ row: r, col: c });
+                            } else if (isDragging()) {
+                              setRangeEnd({ row: r, col: c });
                             }
                           }}
                           onDblClick={() => {
@@ -579,16 +842,15 @@ export function SheetsEditor(props: {
                             setRangeEnd(null);
                             setEditingKey(key);
                           }}
-                          onKeyDown={(e) => handleKeyDown(e, r, c)}
                           style={{
                             width: `${activeSheet().colWidths?.[c] ?? 120}px`,
                             'background-color': cell()?.style?.bg ?? undefined,
                           }}
                           class={`relative h-7 border-r border-b border-border p-0 outline-none ${
-                            isActive()
-                              ? 'z-[1] ring-2 ring-primary ring-inset'
-                              : inSel()
-                                ? 'bg-primary/10'
+                            inSel()
+                              ? `z-[1] ${isActive() ? 'bg-background' : 'bg-primary/10'} ${borderClasses()}`
+                              : inFill()
+                                ? 'bg-primary/10 outline-1 outline-dashed outline-primary/70'
                                 : ''
                           }`}
                         >
@@ -601,9 +863,22 @@ export function SheetsEditor(props: {
                               onBlur={() => setEditingKey(null)}
                               onKeyDown={(e) => {
                                 e.stopPropagation();
-                                handleKeyDown(e, r, c);
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  setEditingKey(null);
+                                  moveCursor(1, 0, false);
+                                  focusGrid();
+                                } else if (e.key === 'Tab') {
+                                  e.preventDefault();
+                                  setEditingKey(null);
+                                  moveCursor(0, e.shiftKey ? -1 : 1, false);
+                                  focusGrid();
+                                } else if (e.key === 'Escape') {
+                                  setEditingKey(null);
+                                  focusGrid();
+                                }
                               }}
-                              class="size-full bg-background px-1.5 font-mono text-xs text-foreground outline-none"
+                              class="size-full bg-background px-1.5 font-mono text-xs text-foreground outline-none select-text"
                             />
                           ) : (
                             <div
@@ -625,6 +900,19 @@ export function SheetsEditor(props: {
                               {displayVal()}
                             </div>
                           )}
+
+                          <Show when={isFillCorner()}>
+                            <div
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setIsFilling(true);
+                                setFillTarget({ row: r, col: c });
+                              }}
+                              title="Drag to fill cells"
+                              class="absolute -right-1 -bottom-1 z-20 size-2.5 cursor-crosshair border border-background bg-primary"
+                            />
+                          </Show>
                         </td>
                       );
                     }}
@@ -645,6 +933,7 @@ export function SheetsEditor(props: {
                 onClick={() => {
                   props.onSelectSheet(sheet.id);
                   setRangeEnd(null);
+                  focusGrid();
                 }}
                 onDblClick={() => {
                   setRenamingId(sheet.id);
@@ -680,7 +969,7 @@ export function SheetsEditor(props: {
                         setRenamingId(null);
                       }
                     }}
-                    class="w-20 bg-transparent text-xs outline-none"
+                    class="w-20 bg-transparent text-xs outline-none select-text"
                   />
                 </Show>
                 {props.sheets.length > 1 && renamingId() !== sheet.id && (
@@ -711,7 +1000,7 @@ export function SheetsEditor(props: {
 
         <div class="hidden items-center gap-4 px-2 tabular-nums sm:flex">
           <Show when={stats().multi}>
-            <span class="text-primary">Selection</span>
+            <span class="text-primary">{rangeLabel()}</span>
           </Show>
           <span>Count: {stats().count}</span>
           <span>Sum: {stats().sum}</span>

@@ -46,6 +46,18 @@ export function cellKey(row: number, col: number): string {
   return `${colIndexToLetter(col)}${row + 1}`;
 }
 
+export function shiftFormulaRefs(raw: string, dRow: number, dCol: number): string {
+  if (!raw.startsWith('=') || (dRow === 0 && dCol === 0)) return raw;
+  return raw.replace(/(\$?)([A-Z]+)(\$?)(\d+)/gi, (match, absCol: string, colStr: string, absRow: string, rowStr: string) => {
+    const colIdx = absCol ? colLetterToIndex(colStr) : Math.max(0, colLetterToIndex(colStr) + dCol);
+    const rowIdx = absRow
+      ? Math.max(1, Number.parseInt(rowStr, 10))
+      : Math.max(1, Number.parseInt(rowStr, 10) + dRow);
+    if (!colStr || !rowStr) return match;
+    return `${absCol}${colIndexToLetter(colIdx)}${absRow}${rowIdx}`;
+  });
+}
+
 export function parseCellRef(ref: string): { row: number; col: number } | null {
   const m = ref.trim().toUpperCase().match(/^([A-Z]+)(\d+)$/);
   if (!m) return null;
