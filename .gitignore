@@ -2,3 +2,6 @@
 /target
 /pace.lock
 /.pace
+*.db
+*.db-wal
+*.db-shm
