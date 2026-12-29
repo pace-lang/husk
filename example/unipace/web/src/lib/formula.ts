@@ -1,7 +1,12 @@
+export type NumberFormat = 'plain' | 'currency' | 'percent';
+
 export interface CellStyle {
   bold?: boolean;
   italic?: boolean;
   align?: 'left' | 'center' | 'right';
+  color?: string;
+  bg?: string;
+  format?: NumberFormat;
 }
 
 export interface CellData {
@@ -14,6 +19,7 @@ export interface SheetTab {
   name: string;
   rows: number;
   cols: number;
+  colWidths?: Record<number, number>;
   cells: Record<string, CellData>;
 }
 
@@ -40,7 +46,7 @@ export function cellKey(row: number, col: number): string {
   return `${colIndexToLetter(col)}${row + 1}`;
 }
 
-function parseCellRef(ref: string): { row: number; col: number } | null {
+export function parseCellRef(ref: string): { row: number; col: number } | null {
   const m = ref.trim().toUpperCase().match(/^([A-Z]+)(\d+)$/);
   if (!m) return null;
   return {
@@ -49,7 +55,7 @@ function parseCellRef(ref: string): { row: number; col: number } | null {
   };
 }
 
-function expandRange(rangeExpr: string): string[] {
+export function expandRange(rangeExpr: string): string[] {
   const parts = rangeExpr.split(':');
   if (parts.length !== 2) return [rangeExpr.trim().toUpperCase()];
   const start = parseCellRef(parts[0]);
@@ -68,6 +74,54 @@ function expandRange(rangeExpr: string): string[] {
   return keys;
 }
 
+export function isFormulaError(val: string): boolean {
+  return val.startsWith('#') && (val === '#CYCLE!' || val === '#DIV/0!' || val === '#ERR');
+}
+
+export function formatCellValue(val: string, fmt?: NumberFormat): string {
+  if (!fmt || fmt === 'plain' || val === '' || isFormulaError(val)) return val;
+  const n = Number(val);
+  if (Number.isNaN(n) || !Number.isFinite(n)) return val;
+  if (fmt === 'currency') {
+    return new Intl.NumberFormat(undefined, {
+      style: 'currency',
+      currency: 'USD',
+      maximumFractionDigits: 2,
+    }).format(n);
+  }
+  if (fmt === 'percent') {
+    return `${Number((n * 100).toFixed(2))}%`;
+  }
+  return val;
+}
+
+function splitTopLevelArgs(argsStr: string): string[] {
+  const args: string[] = [];
+  let depth = 0;
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < argsStr.length; i++) {
+    const ch = argsStr[i];
+    if (ch === '"') {
+      inQuotes = !inQuotes;
+      current += ch;
+    } else if (!inQuotes && ch === '(') {
+      depth++;
+      current += ch;
+    } else if (!inQuotes && ch === ')') {
+      depth--;
+      current += ch;
+    } else if (!inQuotes && depth === 0 && ch === ',') {
+      args.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim() !== '') args.push(current.trim());
+  return args;
+}
+
 export function evaluateCell(
   key: string,
   cells: Record<string, CellData>,
@@ -81,10 +135,16 @@ export function evaluateCell(
 
   try {
     const expr = raw.slice(1).trim();
+    const resolveToken = (tok: string): string => {
+      const t = tok.trim();
+      if (t.startsWith('"') && t.endsWith('"')) return t.slice(1, -1);
+      if (/^[A-Za-z]+\d+$/.test(t)) return evaluateCell(t, cells, new Set(visited));
+      return t;
+    };
+
     const numArgs = (argsStr: string): number[] => {
       const nums: number[] = [];
-      for (const token of argsStr.split(',')) {
-        const trimmed = token.trim();
+      for (const trimmed of splitTopLevelArgs(argsStr)) {
         if (!trimmed) continue;
         if (trimmed.includes(':')) {
           for (const k of expandRange(trimmed)) {
@@ -92,22 +152,60 @@ export function evaluateCell(
             const n = Number(v);
             if (v !== '' && !Number.isNaN(n)) nums.push(n);
           }
-        } else if (/^[A-Za-z]+\d+$/.test(trimmed)) {
-          const v = evaluateCell(trimmed, cells, new Set(visited));
+        } else {
+          const v = resolveToken(trimmed);
           const n = Number(v);
           if (v !== '' && !Number.isNaN(n)) nums.push(n);
-        } else {
-          const n = Number(trimmed);
-          if (!Number.isNaN(n)) nums.push(n);
         }
       }
       return nums;
     };
 
+    // Handle string-returning top-level functions first
+    const upperMatch = expr.match(/^UPPER\s*\((.+)\)$/i);
+    if (upperMatch) return resolveToken(upperMatch[1]).toUpperCase();
+
+    const lowerMatch = expr.match(/^LOWER\s*\((.+)\)$/i);
+    if (lowerMatch) return resolveToken(lowerMatch[1]).toLowerCase();
+
+    const concatMatch = expr.match(/^CONCAT\s*\((.+)\)$/i);
+    if (concatMatch) {
+      return splitTopLevelArgs(concatMatch[1])
+        .map((a) => (a.includes(':') ? expandRange(a).map((k) => evaluateCell(k, cells, new Set(visited))).join('') : resolveToken(a)))
+        .join('');
+    }
+
+    const ifMatch = expr.match(/^IF\s*\((.+)\)$/i);
+    if (ifMatch) {
+      const parts = splitTopLevelArgs(ifMatch[1]);
+      if (parts.length < 2) return '#ERR';
+      const condRaw = parts[0]
+        .replace(/\b([A-Za-z]+\d+)\b/g, (_m, ref: string) => {
+          const v = evaluateCell(ref, cells, new Set(visited));
+          const n = Number(v);
+          return v === '' || Number.isNaN(n) ? JSON.stringify(v) : String(n);
+        })
+        .replace(/(?<![<>!=])=(?!=)/g, '===');
+      // Allow safe comparisons & arithmetic only
+      if (!/^[0-9a-zA-Z"'_+\-*/().<>=!\s]+$/.test(condRaw)) return '#ERR';
+      const ok = Boolean(Function(`"use strict"; return (${condRaw})`)());
+      const branch = ok ? parts[1] : (parts[2] ?? '');
+      return branch.startsWith('"') && branch.endsWith('"')
+        ? branch.slice(1, -1)
+        : evaluateCell(branch, { ...cells, __TMP__: { raw: `=${branch}` } }, new Set(visited));
+    }
+
     let replaced = expr.replace(
-      /\b(SUM|AVG|AVERAGE|MIN|MAX|COUNT)\s*\(([^)]*)\)/gi,
+      /\b(SUM|AVG|AVERAGE|MIN|MAX|COUNT|MEDIAN|ROUND)\s*\(([^)]*)\)/gi,
       (_match, fnName: string, argsStr: string) => {
         const fn = fnName.toUpperCase();
+        if (fn === 'ROUND') {
+          const parts = splitTopLevelArgs(argsStr);
+          const val = numArgs(parts[0] ?? '0')[0] ?? 0;
+          const decimals = numArgs(parts[1] ?? '0')[0] ?? 0;
+          const f = 10 ** decimals;
+          return String(Math.round(val * f) / f);
+        }
         const nums = numArgs(argsStr);
         if (fn === 'COUNT') return String(nums.length);
         if (nums.length === 0) return '0';
@@ -117,6 +215,13 @@ export function evaluateCell(
         }
         if (fn === 'MIN') return String(Math.min(...nums));
         if (fn === 'MAX') return String(Math.max(...nums));
+        if (fn === 'MEDIAN') {
+          const sorted = [...nums].sort((a, b) => a - b);
+          const mid = Math.floor(sorted.length / 2);
+          return String(
+            sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid],
+          );
+        }
         return '0';
       },
     );
@@ -209,4 +314,31 @@ export function csvToCells(csv: string): {
   });
 
   return { cells, rows, cols: maxCols };
+}
+
+export function htmlToMarkdown(html: string): string {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const walk = (node: Node): string => {
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
+    if (node.nodeType !== Node.ELEMENT_NODE) return '';
+    const el = node as HTMLElement;
+    const tag = el.tagName.toLowerCase();
+    const inner = Array.from(el.childNodes).map(walk).join('');
+    if (tag === 'h1') return `# ${inner.trim()}\n\n`;
+    if (tag === 'h2') return `## ${inner.trim()}\n\n`;
+    if (tag === 'h3') return `### ${inner.trim()}\n\n`;
+    if (tag === 'p') return `${inner.trim()}\n\n`;
+    if (tag === 'strong' || tag === 'b') return `**${inner}**`;
+    if (tag === 'em' || tag === 'i') return `*${inner}*`;
+    if (tag === 'code') return `\`${inner}\``;
+    if (tag === 'a') return `[${inner}](${el.getAttribute('href') ?? ''})`;
+    if (tag === 'blockquote') return `> ${inner.trim()}\n\n`;
+    if (tag === 'li') return `- ${inner.trim()}\n`;
+    if (tag === 'ul' || tag === 'ol') return `${inner}\n`;
+    if (tag === 'hr') return `\n---\n\n`;
+    if (tag === 'br') return '\n';
+    if (tag === 'pre') return `\`\`\`\n${el.textContent ?? ''}\n\`\`\`\n\n`;
+    return inner;
+  };
+  return Array.from(doc.body.childNodes).map(walk).join('').trim() + '\n';
 }

@@ -43,6 +43,20 @@ export function downloadTextFile(
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export function downloadBinaryFile(
+  filename: string,
+  buffer: ArrayBuffer | Uint8Array,
+  mime = 'application/octet-stream',
+) {
+  const blob = new Blob([buffer as BlobPart], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function base64ToArrayBuffer(b64: string): ArrayBuffer {
   const binary = atob(b64);
   const bytes = new Uint8Array(binary.length);
@@ -50,6 +64,16 @@ export function base64ToArrayBuffer(b64: string): ArrayBuffer {
     bytes[i] = binary.charCodeAt(i);
   }
   return bytes.buffer;
+}
+
+export function arrayBufferToBase64(buffer: ArrayBuffer | Uint8Array): string {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
 }
 
 export function pickLocalFile(
@@ -66,7 +90,9 @@ export function pickLocalFile(
         return;
       }
       const reader = new FileReader();
-      const isBinary = file.name.toLowerCase().endsWith('.docx');
+      const lower = file.name.toLowerCase();
+      const isBinary =
+        lower.endsWith('.docx') || lower.endsWith('.xlsx') || lower.endsWith('.xls');
       reader.onload = () => {
         if (isBinary) {
           resolve({ name: file.name, arrayBuffer: reader.result as ArrayBuffer });

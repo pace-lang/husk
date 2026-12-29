@@ -1,5 +1,5 @@
 import type { OfficeApp } from '~/components/app-rail';
-import { FolderOpen, Maximize2, Minimize2, Minus, Save, X } from '~/components/icons';
+import { Command, FolderOpen, Maximize2, Minimize2, Minus, Plus, Save, X } from '~/components/icons';
 import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { Separator } from '~/components/ui/separator';
@@ -9,34 +9,45 @@ export function Titlebar(props: {
   activeApp: OfficeApp;
   fileName: string;
   dirty: boolean;
+  onNew: () => void;
   onOpen: () => void;
   onSave: () => void;
+  onOpenPalette: () => void;
   ipcConnected: boolean;
   maximized: boolean;
   onWindowAction: (action: 'minimize' | 'toggle_maximize' | 'close') => void;
 }) {
+  const modeLabel = () => {
+    if (props.activeApp === 'home') return 'Home';
+    return props.activeApp === 'docs' ? 'Docs' : 'Sheets';
+  };
+
   return (
     <header
       data-husk-drag-region
-      class="relative flex h-10 shrink-0 items-center justify-between border-b border-border bg-card px-2.5 select-none"
+      class="relative flex h-10 shrink-0 items-center justify-between border-b border-border bg-card px-2.5 select-none print:hidden"
     >
       {/* Left: Brand & File Actions */}
       <div class="flex items-center gap-2">
-        <img
-          src="/unipace.png"
-          alt="UniPace"
-          class="size-5 rounded-sm object-contain"
-        />
+        <img src="/unipace.png" alt="UniPace" class="size-5 rounded-sm object-contain" />
         <span class="text-xs font-semibold tracking-tight text-foreground">
-          UniPace{' '}
-          <span class="font-normal text-muted-foreground">
-            {props.activeApp === 'docs' ? 'Docs' : 'Sheets'}
-          </span>
+          UniPace <span class="font-normal text-muted-foreground">{modeLabel()}</span>
         </span>
 
         <Separator orientation="vertical" class="mx-1 hidden h-4 sm:block" />
 
         <div class="hidden items-center gap-0.5 sm:flex">
+          <Tooltip>
+            <TooltipTrigger
+              render={(p) => (
+                <Button {...p} variant="ghost" size="xs" onClick={props.onNew}>
+                  <Plus class="size-3.5" />
+                  <span>New</span>
+                </Button>
+              )}
+            />
+            <TooltipContent>New {props.activeApp === 'sheets' ? 'sheet' : 'document'} (Ctrl+N)</TooltipContent>
+          </Tooltip>
           <Tooltip>
             <TooltipTrigger
               render={(p) => (
@@ -65,19 +76,38 @@ export function Titlebar(props: {
       {/* Center: File name */}
       <div class="pointer-events-none absolute left-1/2 hidden -translate-x-1/2 items-center gap-1.5 md:flex">
         <span class="max-w-72 truncate text-xs font-medium text-muted-foreground">
-          {props.fileName}
+          {props.activeApp === 'home' ? 'Templates & Recent Files' : props.fileName}
         </span>
-        {props.dirty && (
+        {props.activeApp !== 'home' && props.dirty && (
           <Badge variant="secondary" class="h-4 px-1.5 text-[10px]">
             Edited
           </Badge>
         )}
       </div>
 
-      {/* Right: Window Controls */}
+      {/* Right: Command Palette & Window Controls */}
       <div class="flex items-center gap-0.5">
+        <Tooltip>
+          <TooltipTrigger
+            render={(p) => (
+              <Button
+                {...p}
+                variant="ghost"
+                size="xs"
+                onClick={props.onOpenPalette}
+                class="hidden gap-1 text-muted-foreground sm:inline-flex"
+              >
+                <Command class="size-3" />
+                <span class="text-[11px]">Ctrl+K</span>
+              </Button>
+            )}
+          />
+          <TooltipContent>Command palette (Ctrl+K)</TooltipContent>
+        </Tooltip>
+
         {props.ipcConnected && (
           <>
+            <Separator orientation="vertical" class="mx-1 h-4" />
             <Button
               variant="ghost"
               size="icon-sm"

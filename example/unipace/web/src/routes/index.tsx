@@ -1,9 +1,17 @@
-import { createEffect, createSignal } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
 import { AppRail, type OfficeApp } from '~/components/app-rail';
 import { DocsEditor } from '~/components/docs-editor';
+import { HomeView } from '~/components/home-view';
 import { SheetsEditor } from '~/components/sheets-editor';
 import { Titlebar } from '~/components/titlebar';
-import { csvToCells, type SheetTab, sheetToCsv } from '~/lib/formula';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '~/components/ui/dialog';
+import { Input } from '~/components/ui/input';
+import { cellKey, csvToCells, type SheetTab, sheetToCsv } from '~/lib/formula';
 import {
   base64ToArrayBuffer,
   downloadTextFile,
@@ -11,67 +19,60 @@ import {
   isHuskConnected,
   pickLocalFile,
 } from '~/lib/husk';
+import {
+  addRecent,
+  clearRecents,
+  loadDocDraft,
+  loadRecents,
+  loadSheetsDraft,
+  type RecentFile,
+  saveDocDraft,
+  saveSheetsDraft,
+  SHEET_TEMPLATES,
+} from '~/lib/storage';
 
 const DEFAULT_DOC_HTML = `
   <h1>Welcome to UniPace Docs</h1>
   <p>Your all-in-one local-first office suite built with <strong>Husk</strong>, <strong>Solid 2.0</strong>, <strong>solid-ui</strong>, and <strong>Pace</strong>.</p>
   <h2>Quick Highlights</h2>
   <ul>
-    <li>Rich text editing with headings, lists, links, alignment, and tables</li>
-    <li>Open Microsoft Word <code>.docx</code> files directly</li>
-    <li>Switch to <strong>Sheets</strong> in the top bar for live spreadsheet formulas</li>
-    <li>Open and save files natively on desktop with <code>Ctrl+O</code> / <code>Ctrl+S</code></li>
+    <li>Rich text editing with headings, lists, links, images, Find &amp; Replace, and Markdown export</li>
+    <li>Open Microsoft Word <code>.docx</code> and Excel <code>.xlsx</code> files directly</li>
+    <li>Switch to <strong>Sheets</strong> for live formulas, range selection, undo/redo, and formatting</li>
+    <li>Press <code>Ctrl+K</code> anytime for the Command Palette</li>
   </ul>
   <p>Start typing here to edit this document...</p>
 `;
 
-const DEFAULT_SHEETS: SheetTab[] = [
-  {
-    id: 'sheet-1',
-    name: 'Budget',
-    rows: 30,
-    cols: 12,
-    cells: {
-      A1: { raw: 'Item', style: { bold: true } },
-      B1: { raw: 'Qty', style: { bold: true, align: 'right' } },
-      C1: { raw: 'Unit Price', style: { bold: true, align: 'right' } },
-      D1: { raw: 'Total', style: { bold: true, align: 'right' } },
-      A2: { raw: 'Domain Name' },
-      B2: { raw: '2', style: { align: 'right' } },
-      C2: { raw: '12', style: { align: 'right' } },
-      D2: { raw: '=B2*C2', style: { align: 'right' } },
-      A3: { raw: 'Cloud Server' },
-      B3: { raw: '1', style: { align: 'right' } },
-      C3: { raw: '48', style: { align: 'right' } },
-      D3: { raw: '=B3*C3', style: { align: 'right' } },
-      A4: { raw: 'Storage (TB)' },
-      B4: { raw: '3', style: { align: 'right' } },
-      C4: { raw: '15', style: { align: 'right' } },
-      D4: { raw: '=B4*C4', style: { align: 'right' } },
-      A6: { raw: 'Grand Total', style: { bold: true } },
-      D6: { raw: '=SUM(D2:D4)', style: { bold: true, align: 'right' } },
-      A7: { raw: 'Average Line', style: { italic: true } },
-      D7: { raw: '=AVG(D2:D4)', style: { italic: true, align: 'right' } },
-    },
-  },
-];
-
 export default function UniPacePage() {
+  const initialDoc = typeof window !== 'undefined' ? loadDocDraft() : null;
+  const initialSheets = typeof window !== 'undefined' ? loadSheetsDraft() : null;
+
   const [activeApp, setActiveApp] = createSignal<OfficeApp>('docs');
   const [dark, setDark] = createSignal(true);
   const [ipcConnected, setIpcConnected] = createSignal(false);
   const [maximized, setMaximized] = createSignal(true);
   const [toast, setToast] = createSignal<string | null>(null);
+  const [recents, setRecents] = createSignal<RecentFile[]>(
+    typeof window !== 'undefined' ? loadRecents() : [],
+  );
+
+  // Command palette
+  const [paletteOpen, setPaletteOpen] = createSignal(false);
+  const [paletteQuery, setPaletteQuery] = createSignal('');
 
   // Docs state
-  const [docHtml, setDocHtml] = createSignal(DEFAULT_DOC_HTML);
-  const [docPath, setDocPath] = createSignal('');
+  const [docHtml, setDocHtml] = createSignal(initialDoc?.html ?? DEFAULT_DOC_HTML);
+  const [docPath, setDocPath] = createSignal(initialDoc?.path ?? '');
   const [docDirty, setDocDirty] = createSignal(false);
 
   // Sheets state
-  const [sheets, setSheets] = createSignal<SheetTab[]>(DEFAULT_SHEETS);
-  const [activeSheetId, setActiveSheetId] = createSignal('sheet-1');
-  const [sheetPath, setSheetPath] = createSignal('');
+  const defaultSheet = SHEET_TEMPLATES[0].sheet();
+  const [sheets, setSheets] = createSignal<SheetTab[]>(initialSheets?.sheets ?? [defaultSheet]);
+  const [activeSheetId, setActiveSheetId] = createSignal(
+    (initialSheets?.sheets ?? [defaultSheet])[0].id,
+  );
+  const [sheetPath, setSheetPath] = createSignal(initialSheets?.path ?? '');
   const [sheetDirty, setSheetDirty] = createSignal(false);
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -87,11 +88,36 @@ export default function UniPacePage() {
     document.documentElement.classList.toggle('dark', isDark);
   }
 
+  function syncDirty(dirty: boolean) {
+    if (ipcConnected()) {
+      void invokeHusk('set_dirty', { dirty }).catch(() => {});
+    }
+  }
+
+  const anyDirty = () => docDirty() || sheetDirty();
+
+  createEffect(anyDirty, (dirty) => {
+    syncDirty(dirty);
+  });
+
+  // Auto-save drafts locally
+  createEffect(docHtml, (html) => {
+    saveDocDraft(html, docPath());
+  });
+  createEffect(sheets, (list) => {
+    saveSheetsDraft(list, sheetPath());
+  });
+
   const activeFileName = () => {
-    const p = activeApp() === 'docs' ? docPath() : sheetPath();
-    if (!p) return activeApp() === 'docs' ? 'Untitled Document.html' : 'Untitled Sheet.csv';
+    const p = activeApp() === 'sheets' ? sheetPath() : docPath();
+    if (!p) return activeApp() === 'sheets' ? 'Untitled Sheet.xlsx' : 'Untitled Document.html';
     return p.split(/[\\/]/).pop() ?? p;
   };
+
+  function rememberFile(path: string, kind: 'doc' | 'sheet') {
+    const name = path.split(/[\\/]/).pop() ?? path;
+    setRecents(addRecent({ path, name, kind }));
+  }
 
   async function handleWindowAction(action: 'minimize' | 'toggle_maximize' | 'close') {
     if (!ipcConnected()) return;
@@ -104,18 +130,77 @@ export default function UniPacePage() {
   }
 
   async function loadDocxBuffer(path: string, arrayBuffer: ArrayBuffer) {
-    const { default: mammoth } = await import('mammoth');
-    const result = await mammoth.convertToHtml({ arrayBuffer });
-    setDocPath(path.replace(/\.docx$/i, '.html'));
-    setDocHtml(result.value || '<p></p>');
-    setDocDirty(true);
-    const warnings = result.messages.length;
     const name = path.split(/[\\/]/).pop() ?? path;
-    showToast(warnings > 0 ? `Imported ${name} (${warnings} notes)` : `Imported ${name}`);
+    try {
+      const { renderAsync } = await import('docx-preview');
+      const container = document.createElement('div');
+      await renderAsync(arrayBuffer, container, container, {
+        className: 'docx',
+        inWrapper: false,
+        ignoreWidth: true,
+        ignoreHeight: true,
+        ignoreFonts: false,
+        breakPages: false,
+        useBase64URL: true,
+        renderHeaders: true,
+        renderFooters: true,
+        renderFootnotes: true,
+      });
+      setDocPath(path.replace(/\.docx$/i, '.html'));
+      setDocHtml(container.innerHTML || '<p></p>');
+      setDocDirty(true);
+      setActiveApp('docs');
+      rememberFile(path, 'doc');
+      showToast(`Opened ${name} (styles preserved)`);
+    } catch {
+      const { default: mammoth } = await import('mammoth');
+      const result = await mammoth.convertToHtml({ arrayBuffer });
+      setDocPath(path.replace(/\.docx$/i, '.html'));
+      setDocHtml(result.value || '<p></p>');
+      setDocDirty(true);
+      setActiveApp('docs');
+      rememberFile(path, 'doc');
+      showToast(`Imported ${name}`);
+    }
   }
 
-  async function handleOpen() {
-    const kind = activeApp() === 'sheets' ? 'sheet' : 'doc';
+  async function loadXlsxBuffer(path: string, arrayBuffer: ArrayBuffer) {
+    const XLSX = await import('xlsx');
+    const wb = XLSX.read(arrayBuffer, { type: 'array' });
+    const imported: SheetTab[] = wb.SheetNames.map((sheetName, idx) => {
+      const ws = wb.Sheets[sheetName];
+      const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false }) as string[][];
+      const cells: SheetTab['cells'] = {};
+      let maxCols = 12;
+      aoa.forEach((row, r) => {
+        if (row.length > maxCols) maxCols = row.length;
+        row.forEach((val, c) => {
+          if (val !== undefined && val !== null && String(val) !== '') {
+            cells[cellKey(r, c)] = { raw: String(val) };
+          }
+        });
+      });
+      return {
+        id: `sheet-${Date.now()}-${idx}`,
+        name: sheetName,
+        rows: Math.max(30, aoa.length + 5),
+        cols: maxCols,
+        cells,
+      };
+    });
+    if (imported.length > 0) {
+      setSheets(imported);
+      setActiveSheetId(imported[0].id);
+      setSheetPath(path);
+      setSheetDirty(false);
+      setActiveApp('sheets');
+      rememberFile(path, 'sheet');
+      showToast(`Imported ${path.split(/[\\/]/).pop()}`);
+    }
+  }
+
+  async function handleOpen(explicitKind?: 'doc' | 'sheet') {
+    const kind = explicitKind ?? (activeApp() === 'sheets' ? 'sheet' : 'doc');
     if (ipcConnected()) {
       try {
         const res = await invokeHusk<{
@@ -126,15 +211,20 @@ export default function UniPacePage() {
           contentBase64?: string;
         }>('doc_open', { kind });
         if (res.cancelled || !res.path) return;
+        const lower = res.path.toLowerCase();
         if (kind === 'doc') {
-          if (res.binary && res.contentBase64 && res.path.toLowerCase().endsWith('.docx')) {
+          if (res.binary && res.contentBase64 && lower.endsWith('.docx')) {
             await loadDocxBuffer(res.path, base64ToArrayBuffer(res.contentBase64));
           } else {
             setDocPath(res.path);
             setDocHtml(res.content ?? '');
             setDocDirty(false);
+            setActiveApp('docs');
+            rememberFile(res.path, 'doc');
             showToast(`Opened ${res.path.split(/[\\/]/).pop()}`);
           }
+        } else if (res.binary && res.contentBase64 && (lower.endsWith('.xlsx') || lower.endsWith('.xls'))) {
+          await loadXlsxBuffer(res.path, base64ToArrayBuffer(res.contentBase64));
         } else {
           const parsed = csvToCells(res.content ?? '');
           const name = (res.path.split(/[\\/]/).pop() ?? 'Sheet').replace(/\.[^.]+$/, '');
@@ -143,6 +233,8 @@ export default function UniPacePage() {
           setActiveSheetId(id);
           setSheetPath(res.path);
           setSheetDirty(false);
+          setActiveApp('sheets');
+          rememberFile(res.path, 'sheet');
           showToast(`Opened ${res.path.split(/[\\/]/).pop()}`);
         }
       } catch (err) {
@@ -152,18 +244,22 @@ export default function UniPacePage() {
     }
 
     const picked = await pickLocalFile(
-      kind === 'sheet' ? '.csv,.tsv,.txt' : '.docx,.html,.htm,.md,.txt',
+      kind === 'sheet' ? '.xlsx,.xls,.csv,.tsv,.txt' : '.docx,.html,.htm,.md,.txt',
     );
     if (!picked) return;
+    const lower = picked.name.toLowerCase();
     if (kind === 'doc') {
-      if (picked.arrayBuffer && picked.name.toLowerCase().endsWith('.docx')) {
+      if (picked.arrayBuffer && lower.endsWith('.docx')) {
         await loadDocxBuffer(picked.name, picked.arrayBuffer);
       } else {
         setDocPath(picked.name);
         setDocHtml(picked.content ?? '');
         setDocDirty(false);
+        setActiveApp('docs');
         showToast(`Opened ${picked.name}`);
       }
+    } else if (picked.arrayBuffer && (lower.endsWith('.xlsx') || lower.endsWith('.xls'))) {
+      await loadXlsxBuffer(picked.name, picked.arrayBuffer);
     } else {
       const parsed = csvToCells(picked.content ?? '');
       const id = `sheet-${Date.now()}`;
@@ -171,11 +267,53 @@ export default function UniPacePage() {
       setActiveSheetId(id);
       setSheetPath(picked.name);
       setSheetDirty(false);
+      setActiveApp('sheets');
       showToast(`Opened ${picked.name}`);
     }
   }
 
+  async function handleOpenRecent(entry: RecentFile) {
+    if (!ipcConnected()) {
+      showToast('Reopening local paths requires the desktop app');
+      return;
+    }
+    try {
+      const res = await invokeHusk<{
+        path: string;
+        binary?: boolean;
+        content?: string;
+        contentBase64?: string;
+      }>('doc_read_path', { path: entry.path });
+      const lower = res.path.toLowerCase();
+      if (entry.kind === 'doc') {
+        if (res.binary && res.contentBase64 && lower.endsWith('.docx')) {
+          await loadDocxBuffer(res.path, base64ToArrayBuffer(res.contentBase64));
+        } else {
+          setDocPath(res.path);
+          setDocHtml(res.content ?? '');
+          setDocDirty(false);
+          setActiveApp('docs');
+          rememberFile(res.path, 'doc');
+        }
+      } else if (res.binary && res.contentBase64 && (lower.endsWith('.xlsx') || lower.endsWith('.xls'))) {
+        await loadXlsxBuffer(res.path, base64ToArrayBuffer(res.contentBase64));
+      } else {
+        const parsed = csvToCells(res.content ?? '');
+        const id = `sheet-${Date.now()}`;
+        setSheets((prev) => [...prev, { id, name: entry.name.replace(/\.[^.]+$/, ''), ...parsed }]);
+        setActiveSheetId(id);
+        setSheetPath(res.path);
+        setSheetDirty(false);
+        setActiveApp('sheets');
+        rememberFile(res.path, 'sheet');
+      }
+    } catch (err) {
+      showToast(`Could not reopen: ${String(err)}`);
+    }
+  }
+
   async function handleSave() {
+    if (activeApp() === 'home') return;
     const kind = activeApp() === 'sheets' ? 'sheet' : 'doc';
     const activeSheet = sheets().find((s) => s.id === activeSheetId()) ?? sheets()[0];
     const content = kind === 'doc' ? docHtml() : sheetToCsv(activeSheet);
@@ -194,9 +332,11 @@ export default function UniPacePage() {
         if (kind === 'doc') {
           setDocPath(res.path);
           setDocDirty(false);
+          rememberFile(res.path, 'doc');
         } else {
           setSheetPath(res.path);
           setSheetDirty(false);
+          rememberFile(res.path, 'sheet');
         }
         showToast(`Saved ${res.path.split(/[\\/]/).pop()}`);
       } catch (err) {
@@ -215,6 +355,44 @@ export default function UniPacePage() {
     showToast(`Downloaded ${defaultName}`);
   }
 
+  function handleNew(explicitKind?: 'doc' | 'sheet') {
+    const kind = explicitKind ?? (activeApp() === 'sheets' ? 'sheet' : 'doc');
+    if (kind === 'doc') {
+      setDocHtml('<p><br/></p>');
+      setDocPath('');
+      setDocDirty(false);
+      setActiveApp('docs');
+      showToast('New blank document');
+    } else {
+      const id = `sheet-${Date.now()}`;
+      setSheets([{ id, name: 'Sheet1', rows: 30, cols: 12, cells: {} }]);
+      setActiveSheetId(id);
+      setSheetPath('');
+      setSheetDirty(false);
+      setActiveApp('sheets');
+      showToast('New blank spreadsheet');
+    }
+  }
+
+  const commands = createMemo(() => [
+    { label: 'New Blank Document (Ctrl+N)', run: () => handleNew('doc') },
+    { label: 'New Blank Spreadsheet', run: () => handleNew('sheet') },
+    { label: 'Go to Home & Templates', run: () => setActiveApp('home') },
+    { label: 'Switch to Docs (Word)', run: () => setActiveApp('docs') },
+    { label: 'Switch to Sheets (Excel)', run: () => setActiveApp('sheets') },
+    { label: 'Open Document (.docx / .html / .md)', run: () => void handleOpen('doc') },
+    { label: 'Open Spreadsheet (.xlsx / .csv)', run: () => void handleOpen('sheet') },
+    { label: 'Save Active File (Ctrl+S)', run: () => void handleSave() },
+    { label: 'Toggle Light / Dark Theme', run: () => applyTheme(!dark()) },
+    { label: 'Print / Save as PDF', run: () => window.print() },
+  ]);
+
+  const filteredCommands = createMemo(() => {
+    const q = paletteQuery().trim().toLowerCase();
+    if (!q) return commands();
+    return commands().filter((c) => c.label.toLowerCase().includes(q));
+  });
+
   createEffect(
     () => true,
     () => {
@@ -222,12 +400,19 @@ export default function UniPacePage() {
       setIpcConnected(isHuskConnected());
 
       const onKey = (e: KeyboardEvent) => {
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
+          e.preventDefault();
+          handleNew();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
           e.preventDefault();
           void handleOpen();
         } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
           e.preventDefault();
           void handleSave();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          setPaletteQuery('');
+          setPaletteOpen((v) => !v);
         }
       };
       window.addEventListener('keydown', onKey);
@@ -241,8 +426,13 @@ export default function UniPacePage() {
         activeApp={activeApp()}
         fileName={activeFileName()}
         dirty={activeApp() === 'docs' ? docDirty() : sheetDirty()}
+        onNew={() => handleNew()}
         onOpen={() => void handleOpen()}
         onSave={() => void handleSave()}
+        onOpenPalette={() => {
+          setPaletteQuery('');
+          setPaletteOpen(true);
+        }}
         ipcConnected={ipcConnected()}
         maximized={maximized()}
         onWindowAction={(a) => void handleWindowAction(a)}
@@ -256,16 +446,47 @@ export default function UniPacePage() {
           onToggleTheme={() => applyTheme(!dark())}
         />
 
-        {activeApp() === 'docs' ? (
+        <Show when={activeApp() === 'home'}>
+          <HomeView
+            recents={recents()}
+            onOpenRecent={(entry) => void handleOpenRecent(entry)}
+            onClearRecents={() => {
+              clearRecents();
+              setRecents([]);
+            }}
+            onOpenFile={(kind) => void handleOpen(kind)}
+            onPickDocTemplate={(html, title) => {
+              setDocHtml(html);
+              setDocPath('');
+              setDocDirty(true);
+              setActiveApp('docs');
+              showToast(`Created ${title}`);
+            }}
+            onPickSheetTemplate={(idx) => {
+              const sheet = SHEET_TEMPLATES[idx].sheet();
+              setSheets([sheet]);
+              setActiveSheetId(sheet.id);
+              setSheetPath('');
+              setSheetDirty(true);
+              setActiveApp('sheets');
+              showToast(`Created ${SHEET_TEMPLATES[idx].title}`);
+            }}
+          />
+        </Show>
+
+        <Show when={activeApp() === 'docs'}>
           <DocsEditor
             content={docHtml()}
+            fileName={activeFileName()}
             onChange={(html) => {
               setDocHtml(html);
               setDocDirty(true);
             }}
             onSaveRequest={() => void handleSave()}
           />
-        ) : (
+        </Show>
+
+        <Show when={activeApp() === 'sheets'}>
           <SheetsEditor
             sheets={sheets()}
             activeSheetId={activeSheetId()}
@@ -300,14 +521,52 @@ export default function UniPacePage() {
             }}
             onSaveRequest={() => void handleSave()}
           />
-        )}
+        </Show>
       </div>
 
-      {toast() && (
-        <div class="fixed right-4 bottom-10 z-50 rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground shadow-md">
+      {/* Command Palette (Ctrl+K) */}
+      <Dialog open={paletteOpen()} onOpenChange={setPaletteOpen}>
+        <DialogContent class="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Command Palette</DialogTitle>
+          </DialogHeader>
+          <Input
+            type="text"
+            autofocus
+            placeholder="Type a command…"
+            value={paletteQuery()}
+            onInput={(e) => setPaletteQuery(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && filteredCommands().length > 0) {
+                filteredCommands()[0].run();
+                setPaletteOpen(false);
+              }
+            }}
+          />
+          <div class="max-h-64 overflow-y-auto">
+            <For each={filteredCommands()}>
+              {(cmd) => (
+                <button
+                  type="button"
+                  onClick={() => {
+                    cmd.run();
+                    setPaletteOpen(false);
+                  }}
+                  class="flex w-full items-center rounded-md px-2.5 py-2 text-left text-xs text-foreground transition-colors hover:bg-accent"
+                >
+                  {cmd.label}
+                </button>
+              )}
+            </For>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Show when={toast()}>
+        <div class="fixed right-4 bottom-10 z-50 rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground shadow-md print:hidden">
           {toast()}
         </div>
-      )}
+      </Show>
     </div>
   );
 }

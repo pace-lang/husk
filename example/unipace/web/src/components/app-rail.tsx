@@ -1,8 +1,8 @@
-import { FileText, Moon, Sun, Table2 } from '~/components/icons';
+import { FileText, Home, Moon, Sun, Table2 } from '~/components/icons';
 import { Button } from '~/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
 
-export type OfficeApp = 'docs' | 'sheets';
+export type OfficeApp = 'home' | 'docs' | 'sheets';
 
 export function AppRail(props: {
   activeApp: OfficeApp;
@@ -11,8 +11,35 @@ export function AppRail(props: {
   onToggleTheme: () => void;
 }) {
   return (
-    <aside class="flex w-12 shrink-0 flex-col items-center justify-between border-r border-border bg-card/80 py-2 select-none">
+    <aside class="flex w-12 shrink-0 flex-col items-center justify-between border-r border-border bg-card/80 py-2 select-none print:hidden">
       <nav class="flex flex-col items-center gap-1.5" aria-label="Office apps">
+        <Tooltip>
+          <TooltipTrigger
+            render={(p) => (
+              <div class="relative flex items-center justify-center">
+                {props.activeApp === 'home' && (
+                  <span class="absolute -left-2 h-5 w-0.5 rounded-r-full bg-primary" />
+                )}
+                <Button
+                  {...p}
+                  variant={props.activeApp === 'home' ? 'secondary' : 'ghost'}
+                  size="icon"
+                  onClick={() => props.onChangeApp('home')}
+                  aria-label="Home"
+                  class={
+                    props.activeApp === 'home'
+                      ? 'bg-primary/15 text-primary hover:bg-primary/20'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }
+                >
+                  <Home class="size-4" />
+                </Button>
+              </div>
+            )}
+          />
+          <TooltipContent side="right">Home & Templates</TooltipContent>
+        </Tooltip>
+
         <Tooltip>
           <TooltipTrigger
             render={(p) => (

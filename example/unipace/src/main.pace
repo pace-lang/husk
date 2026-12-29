@@ -1,10 +1,20 @@
-/// UniPace — all-in-one desktop office suite powered by Husk + SolidJS.
+/// UniPace — all-in-one desktop office suite powered by Husk + Solid 2.0.
 
 import husk
 import std.encoding as encoding
 import std.env as env
 import std.io { File }
 import std.json { JsonValue }
+
+class _AppState {
+    var dirty: bool
+
+    fn init() {
+        self.dirty = false
+    }
+}
+
+let _state: _AppState = _AppState()
 
 fn _asObj(val: JsonValue) -> Map<string, JsonValue> {
     let opt = val.asObject()
@@ -26,10 +36,27 @@ fn _strField(obj: Map<string, JsonValue>, key: string, fallback: string = "") ->
     return fallback
 }
 
+fn _boolField(obj: Map<string, JsonValue>, key: string, fallback: bool = false) -> bool {
+    let v = obj.get(key)
+
+    if v != null {
+        return v!.asBool() ?? fallback
+    }
+
+    return fallback
+}
+
+fn _isBinaryOfficeFile(path: string) -> bool {
+    let lower = path.toLower()
+    return lower.endsWith(".docx") || lower.endsWith(".xlsx") || lower.endsWith(".xls")
+}
+
 fn _filtersForKind(kind: string) -> List<HuskFileFilter> {
     if kind == "sheet" {
         return [
-            HuskFileFilter("Spreadsheets", ["*.unisheet", "*.csv", "*.tsv", "*.json"]),
+            HuskFileFilter("Spreadsheets", ["*.xlsx", "*.xls", "*.csv", "*.tsv", "*.unisheet", "*.json"]),
+            HuskFileFilter("Excel Workbooks", ["*.xlsx", "*.xls"]),
+            HuskFileFilter("CSV Files", ["*.csv", "*.tsv"]),
             HuskFileFilter("All Files", ["*"])
         ]
     }
@@ -52,6 +79,14 @@ fn _registerBindings(p: Husk) -> Unit {
         }))
     })
 
+    let _ = p.bindJson("set_dirty", (params: JsonValue) -> Result<JsonValue, string> => {
+        let obj = _asObj(params)
+        _state.dirty = _boolField(obj, "dirty", false)
+        return ok(JsonValue.ofObject({
+            "dirty": JsonValue.ofBool(_state.dirty)
+        }))
+    })
+
     let _ = p.bindJson("window_action", (params: JsonValue) -> Result<JsonValue, string> => {
         let obj = _asObj(params)
         let action = _strField(obj, "action", "")
@@ -67,6 +102,18 @@ fn _registerBindings(p: Husk) -> Unit {
                 }
             } else {
                 if action == "close" {
+                    if _state.dirty {
+                        let discard = p.confirmDialog(
+                            "Unsaved Changes",
+                            "You have unsaved changes. Close UniPace without saving?"
+                        )
+                        if !discard {
+                            return ok(JsonValue.ofObject({
+                                "maximized": JsonValue.ofBool(p.isMaximized()),
+                                "cancelled": JsonValue.ofBool(true)
+                            }))
+                        }
+                    }
                     p.terminate()
                 }
             }
@@ -94,9 +141,8 @@ fn _registerBindings(p: Husk) -> Unit {
         }
 
         let path = pathOpt!
-        let lowerPath = path.toLower()
 
-        if lowerPath.endsWith(".docx") {
+        if _isBinaryOfficeFile(path) {
             let bytes = File.readBytes(path)?
             let b64 = encoding.base64Encode(bytes)
             return ok(JsonValue.ofObject({
@@ -116,16 +162,44 @@ fn _registerBindings(p: Husk) -> Unit {
         }))
     })
 
+    let _ = p.bindJson("doc_read_path", (params: JsonValue) -> Result<JsonValue, string> => {
+        let obj = _asObj(params)
+        let path = _strField(obj, "path", "")
+
+        if path.isEmpty || !File.exists(path) {
+            return error("File not found: ${path}")
+        }
+
+        if _isBinaryOfficeFile(path) {
+            let bytes = File.readBytes(path)?
+            let b64 = encoding.base64Encode(bytes)
+            return ok(JsonValue.ofObject({
+                "path": JsonValue.ofString(path),
+                "binary": JsonValue.ofBool(true),
+                "contentBase64": JsonValue.ofString(b64)
+            }))
+        }
+
+        let content = File.readText(path)?
+        return ok(JsonValue.ofObject({
+            "path": JsonValue.ofString(path),
+            "binary": JsonValue.ofBool(false),
+            "content": JsonValue.ofString(content)
+        }))
+    })
+
     let _ = p.bindJson("doc_save", (params: JsonValue) -> Result<JsonValue, string> => {
         let obj = _asObj(params)
         let kind = _strField(obj, "kind", "doc")
         let path = _strField(obj, "path", "")
         let content = _strField(obj, "content", "")
+        let isBinary = _boolField(obj, "binary", false)
+        let contentBase64 = _strField(obj, "contentBase64", "")
         let defaultName = _strField(
             obj,
             "defaultName",
             if kind == "sheet" {
-                "untitled.csv"
+                "untitled.xlsx"
             } else {
                 "untitled.html"
             }
@@ -150,7 +224,13 @@ fn _registerBindings(p: Husk) -> Unit {
             targetPath = savedOpt!
         }
 
-        let _ = File.writeText(targetPath, content)?
+        if isBinary {
+            let bytes = encoding.base64Decode(contentBase64)?
+            let _ = File.writeBytes(targetPath, bytes)?
+        } else {
+            let _ = File.writeText(targetPath, content)?
+        }
+
         return ok(JsonValue.ofObject({
             "cancelled": JsonValue.ofBool(false),
             "path": JsonValue.ofString(targetPath)
@@ -178,6 +258,15 @@ fn main() {
     match Husk.create(manifest.window) {
         ok(p) => {
             _registerBindings(p)
+            let _ = p.onBeforeClose(() -> bool => {
+                if _state.dirty {
+                    return p.confirmDialog(
+                        "Unsaved Changes",
+                        "You have unsaved changes. Close UniPace without saving?"
+                    )
+                }
+                return true
+            })
             let _ = p.openApp(manifest, useDev)
             p.run()
         }
