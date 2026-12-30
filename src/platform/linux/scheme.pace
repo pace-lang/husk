@@ -8,10 +8,52 @@ import husk.platform.linux.ffi {
     g_memory_input_stream_new_from_bytes,
     g_object_unref,
     g_quark_from_string,
+    soup_message_headers_append,
+    soup_message_headers_new,
     webkit_uri_scheme_request_finish,
     webkit_uri_scheme_request_finish_error,
+    webkit_uri_scheme_request_finish_with_response,
+    webkit_uri_scheme_response_new,
+    webkit_uri_scheme_response_set_content_type,
+    webkit_uri_scheme_response_set_http_headers,
+    webkit_uri_scheme_response_set_status,
 }
 import husk.protocol.asset { HuskAsset }
+
+fn _finishStream(request: Ptr, stream: Ptr, streamLen: int, asset: HuskAsset) -> Unit {
+    unsafe {
+        if asset.status != 200 || asset.headers.len > 0 {
+            let resp = webkit_uri_scheme_response_new(stream, streamLen.toI64())
+            webkit_uri_scheme_response_set_content_type(resp, asset.mimeType.asCStr())
+            webkit_uri_scheme_response_set_status(resp, asset.status.toU32(), Ptr.zero())
+
+            if asset.headers.len > 0 {
+                // SOUP_MESSAGE_HEADERS_RESPONSE = 1
+                let hdrs = soup_message_headers_new(1.toI32())
+
+                for name in asset.headers.keys() {
+                    let valOpt = asset.headers.get(name)
+
+                    if valOpt != null {
+                        soup_message_headers_append(hdrs, name.asCStr(), valOpt!.asCStr())
+                    }
+                }
+
+                webkit_uri_scheme_response_set_http_headers(resp, hdrs)
+            }
+
+            webkit_uri_scheme_request_finish_with_response(request, resp)
+            g_object_unref(resp)
+        } else {
+            webkit_uri_scheme_request_finish(
+                request,
+                stream,
+                streamLen.toI64(),
+                asset.mimeType.asCStr()
+            )
+        }
+    }
+}
 
 export fn finishSchemeError(request: Ptr, message: string) -> Unit {
     unsafe {
@@ -48,28 +90,14 @@ export fn finishSchemeResult(request: Ptr, res: Result<HuskAsset, string>) -> Un
                     let gbytes = g_bytes_new(b.asPtr(), b.len.toU64())
                     let stream = g_memory_input_stream_new_from_bytes(gbytes)
                     g_bytes_unref(gbytes)
-
-                    webkit_uri_scheme_request_finish(
-                        request,
-                        stream,
-                        b.len.toI64(),
-                        asset.mimeType.asCStr()
-                    )
-
+                    _finishStream(request, stream, b.len, asset)
                     g_object_unref(stream)
                 } else {
                     let len = asset.content.byteLen
                     let gbytes = g_bytes_new(asset.content.asCStr().asPtr(), len.toU64())
                     let stream = g_memory_input_stream_new_from_bytes(gbytes)
                     g_bytes_unref(gbytes)
-
-                    webkit_uri_scheme_request_finish(
-                        request,
-                        stream,
-                        len.toI64(),
-                        asset.mimeType.asCStr()
-                    )
-
+                    _finishStream(request, stream, len, asset)
                     g_object_unref(stream)
                 }
             }

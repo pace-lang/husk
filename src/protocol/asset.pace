@@ -10,18 +10,61 @@ export class HuskAsset {
     var content: string
     var data: Bytes?
     var mimeType: string
+    var status: int
+    var headers: Map<string, string>
 
-    fn init(content: string, mimeType: string = "text/html") {
+    fn init(
+        content: string,
+        mimeType: string = "text/html",
+        status: int = 200,
+        headers: Map<string, string> = {}
+    ) {
         self.content = content
         self.data = null
         self.mimeType = mimeType
+        self.status = status
+        self.headers = headers
     }
 
     /// Creates a binary `HuskAsset` from `Bytes`.
-    static fn fromBytes(data: Bytes, mimeType: string = "application/octet-stream") -> HuskAsset {
-        let asset = HuskAsset("", mimeType)
+    static fn fromBytes(
+        data: Bytes,
+        mimeType: string = "application/octet-stream",
+        status: int = 200,
+        headers: Map<string, string> = {}
+    ) -> HuskAsset {
+        let asset = HuskAsset("", mimeType, status, headers)
         asset.data = data
         return asset
+    }
+
+    /// Creates a JSON `HuskAsset` with `application/json` content type.
+    static fn json(body: string, status: int = 200) -> HuskAsset {
+        return HuskAsset(body, "application/json", status)
+    }
+
+    /// Sets the HTTP status code (e.g. `200`, `201`, `304`, `404`, `500`).
+    fn withStatus(status: int) -> HuskAsset {
+        self.status = status
+        return self
+    }
+
+    /// Sets a custom HTTP response header.
+    fn withHeader(name: string, value: string) -> HuskAsset {
+        self.headers[name] = value
+        return self
+    }
+
+    /// Sets the `Cache-Control` response header.
+    fn withCacheControl(value: string) -> HuskAsset {
+        self.headers["Cache-Control"] = value
+        return self
+    }
+
+    /// Sets the `ETag` response header.
+    fn withETag(etag: string) -> HuskAsset {
+        self.headers["ETag"] = etag
+        return self
     }
 }
 
@@ -31,12 +74,26 @@ export class HuskSchemeRequest {
     var path: string
     var query: string
     var uri: string
+    var method: string
+    var headers: Map<string, string>
+    var body: Bytes?
 
-    fn init(scheme: string, path: string, query: string, uri: string) {
+    fn init(
+        scheme: string,
+        path: string,
+        query: string,
+        uri: string,
+        method: string = "GET",
+        headers: Map<string, string> = {},
+        body: Bytes? = null
+    ) {
         self.scheme = scheme
         self.path = path
         self.query = query
         self.uri = uri
+        self.method = method
+        self.headers = headers
+        self.body = body
     }
 
     /// Parses the URL query string (`?a=1&b=2`) into a `Map<string, string>`.
@@ -46,6 +103,19 @@ export class HuskSchemeRequest {
         }
 
         return url.parseQuery(self.query)
+    }
+
+    /// Returns a request header value by case-insensitive name, or `null` if absent.
+    fn header(name: string) -> string? {
+        let target = name.toLower()
+
+        for k in self.headers.keys() {
+            if k.toLower() == target {
+                return self.headers.get(k)
+            }
+        }
+
+        return null
     }
 }
 

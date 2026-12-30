@@ -1,11 +1,5 @@
 import { useState } from "react";
 
-declare global {
-  interface Window {
-    greet?: (name: string) => Promise<string>;
-  }
-}
-
 export default function App() {
   const [msg, setMsg] = useState("Built with Husk + Vite + React");
 

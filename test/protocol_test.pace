@@ -77,7 +77,9 @@ fn main() {
         "app",
         "/search",
         "q=husk&page=2",
-        "app://localhost/search?q=husk&page=2"
+        "app://localhost/search?q=husk&page=2",
+        "POST",
+        { "X-Custom": "abc", "Content-Type": "application/json" }
     )
 
     let qp = schemeReq.queryParams()
@@ -86,6 +88,35 @@ fn main() {
         qp.get("q") == "husk" && qp.get("page") == "2",
         "HuskSchemeRequest.queryParams should parse query"
     )
+    assert(schemeReq.method == "POST", "HuskSchemeRequest should store HTTP method")
+    assert(
+        schemeReq.header("x-custom") == "abc",
+        "HuskSchemeRequest.header should be case-insensitive"
+    )
+    assert(
+        schemeReq.header("content-type") == "application/json",
+        "HuskSchemeRequest.header should find Content-Type"
+    )
+    assert(
+        schemeReq.header("missing") == null,
+        "HuskSchemeRequest.header should return null for missing header"
+    )
+
+    // HuskAsset status, headers, Cache-Control, ETag, and JSON helper
+    let apiAsset = HuskAsset.json("{\"ok\":true}", 201)
+        .withHeader("X-Served-By", "husk")
+        .withCacheControl("public, max-age=3600")
+        .withETag("\"v1\"")
+    assert(apiAsset.mimeType == "application/json", "HuskAsset.json should set json mimeType")
+    assert(apiAsset.status == 201, "HuskAsset.json should set status")
+    assert(apiAsset.headers.get("X-Served-By") == "husk", "withHeader should set custom header")
+    assert(
+        apiAsset.headers.get("Cache-Control") == "public, max-age=3600",
+        "withCacheControl should set Cache-Control header"
+    )
+    assert(apiAsset.headers.get("ETag") == "\"v1\"", "withETag should set ETag header")
+    let defaultAsset = HuskAsset("ok").withStatus(404)
+    assert(defaultAsset.status == 404, "withStatus should update status code")
 
     // Bundle asset dir resolution fallback
     let resolvedFallback = resolveBundleAssetDir("custom/dist")

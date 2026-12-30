@@ -96,6 +96,7 @@ import husk.platform.linux.ffi {
     webkit_settings_set_enable_developer_extras,
     webkit_settings_set_user_agent,
     webkit_uri_request_get_uri,
+    webkit_uri_scheme_request_get_http_method,
     webkit_uri_scheme_request_get_path,
     webkit_uri_scheme_request_get_scheme,
     webkit_uri_scheme_request_get_uri,
@@ -332,7 +333,17 @@ fn _onUriSchemeRequest(request: Ptr, _userData: Ptr) -> Unit {
         return
     }
 
-    let reqObj = HuskSchemeRequest(scheme, path, extractQuery(uri), uri)
+    let method = unsafe {
+        let cMethod = webkit_uri_scheme_request_get_http_method(request)
+
+        if cMethod.isNull() {
+            "GET"
+        } else {
+            cMethod.toString()
+        }
+    }
+
+    let reqObj = HuskSchemeRequest(scheme, path, extractQuery(uri), uri, method)
     let cb = bOpt!._callbacks.onSchemeRequest
     finishSchemeResult(request, cb(reqObj))
 }

@@ -62,9 +62,22 @@ export fn runInfo() -> int {
 
     println("")
     println("Bundling Tools (optional):")
-    _checkTool("tar", "tar")
-    _checkTool("dpkg-deb", "dpkg-deb")
-    _checkTool("appimagetool", "appimagetool")
+
+    if isDarwin {
+        _checkTool("hdiutil", "hdiutil")
+        _checkTool("zip", "zip")
+        _checkTool("tar", "tar")
+    } else {
+        if process.which("pkg-config") != null {
+            _checkTool("tar", "tar")
+            _checkTool("dpkg-deb", "dpkg-deb")
+            _checkTool("appimagetool", "appimagetool")
+        } else {
+            _checkTool("tar", "tar")
+            _checkTool("makensis (NSIS)", "makensis")
+            _checkTool("ISCC (Inno Setup)", "ISCC")
+        }
+    }
 
     return 0
 }
