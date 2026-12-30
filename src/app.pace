@@ -5,7 +5,7 @@ import husk.ipc.reply { HuskReply, setHuskEvalHook }
 import husk.platform.backend { HuskBackend, HuskBackendCallbacks }
 import husk.platform.factory { createBackend }
 import husk.protocol.asset { HuskAsset, HuskSchemeRequest }
-import husk.scope.scope { isAllowedExternalUrl }
+import husk.scope.scope { isAllowedExternalUrl, isAllowedIpcOrigin }
 import std.json as json
 
 class _HuskRegistry {
@@ -34,7 +34,26 @@ fn _dispatchHuskEval(huskId: int, js: string) -> Unit {
     }
 }
 
-fn _handleScriptMessage(p: Husk, msgText: string) -> Unit {
+/// Rejects and clears all pending `evalAsync` callbacks with `message`.
+export fn _rejectPendingEvalCallbacks(p: Husk, message: string) -> Unit {
+    if p._evalCallbacks.len == 0 {
+        return
+    }
+
+    let pending = p._evalCallbacks
+    p._evalCallbacks = {}
+
+    for evalId in pending.keys() {
+        let cbOpt = pending.get(evalId)
+
+        if cbOpt != null {
+            let cb = cbOpt!
+            cb(error(message))
+        }
+    }
+}
+
+export fn _handleScriptMessage(p: Husk, msgText: string) -> Unit {
     match json.parseObject(msgText) {
         error(_) => {
             return
@@ -101,6 +120,15 @@ fn _handleScriptMessage(p: Husk, msgText: string) -> Unit {
             }
             let reqId = json.encode(idVal!)
             let method = methodVal!.asString() ?? ""
+            if p._allowedIpcOrigins.len > 0 {
+                let pageUrl = p._backend.getUrl()
+
+                if !isAllowedIpcOrigin(pageUrl, p._allowedIpcOrigins) {
+                    let errLit = json.encode("IPC blocked from disallowed origin: ${pageUrl}")
+                    let _ = p._backend.eval("window.__huskReject(${reqId}, ${errLit});")
+                    return
+                }
+            }
             let paramsVal = obj.get("params")
             let paramsJson = if paramsVal != null {
                 json.encode(paramsVal!)
@@ -149,6 +177,7 @@ export class Husk {
     var _evalCallbacks: Map<int, (Result<string, string>) -> Unit>
     var _schemeHandlers: Map<string, (string) -> Result<HuskAsset, string>>
     var _schemeRequestHandlers: Map<string, (HuskSchemeRequest) -> Result<HuskAsset, string>>
+    var _allowedIpcOrigins: List<string>
     var _onCloseCb: (() -> Unit)?
     var _onBeforeCloseCb: (() -> bool)?
     var _onTitleCb: ((string) -> Unit)?
@@ -168,6 +197,7 @@ export class Husk {
         self._evalCallbacks = {}
         self._schemeHandlers = {}
         self._schemeRequestHandlers = {}
+        self._allowedIpcOrigins = []
         self._onCloseCb = null
         self._onBeforeCloseCb = null
         self._onTitleCb = null
@@ -240,7 +270,7 @@ export class Husk {
                     p._onBlurCb = null
                     p._handlers = {}
                     p._asyncHandlers = {}
-                    p._evalCallbacks = {}
+                    _rejectPendingEvalCallbacks(p, "Husk window closed before eval completed")
                     p._schemeHandlers = {}
                     p._schemeRequestHandlers = {}
                     let _ = _registry.husks.remove(huskId)
@@ -290,21 +320,7 @@ export class Husk {
                 let pOpt = _registry.husks.get(huskId)
 
                 if pOpt != null {
-                    let p = pOpt!
-
-                    if p._evalCallbacks.len > 0 {
-                        let pending = p._evalCallbacks
-                        p._evalCallbacks = {}
-
-                        for evalId in pending.keys() {
-                            let cbOpt = pending.get(evalId)
-
-                            if cbOpt != null {
-                                let cb = cbOpt!
-                                cb(error("Page navigated before eval completed"))
-                            }
-                        }
-                    }
+                    _rejectPendingEvalCallbacks(pOpt!, "Page navigated before eval completed")
                 }
             },
             (w: int, h: int) -> Unit => {
@@ -343,6 +359,7 @@ export class Husk {
 
         let backend = createBackend(config, callbacks)?
         let p = Husk(huskId, backend)
+        p._allowedIpcOrigins = config.allowedIpcOrigins
         _registry.husks[huskId] = p
         return ok(p)
     }

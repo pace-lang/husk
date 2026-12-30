@@ -350,8 +350,10 @@ fn _exeName() -> string {
 /// Lookup order:
 /// 1. `HUSK_DIST_DIR` environment override (if set and exists)
 /// 2. `<exe_dir>/../share/<appName>/dist` (standard Linux `.deb` install layout; defaults `appName` to exe basename)
-/// 3. `<exe_dir>/dist` (portable `.tar.gz` / `AppImage` layout)
-/// 4. `frontendDist` as configured (local development fallback)
+/// 3. `<exe_dir>/../Resources/dist` (macOS `.app` bundle layout)
+/// 4. `<exe_dir>/resources/dist` (Windows portable / installer layout)
+/// 5. `<exe_dir>/dist` (portable `.tar.gz` / `AppImage` / Windows sibling layout)
+/// 6. `frontendDist` as configured (local development fallback)
 export fn resolveBundleAssetDir(frontendDist: string, appName: string = "") -> string {
     let overrideDir = env.get("HUSK_DIST_DIR")
 
@@ -376,6 +378,18 @@ export fn resolveBundleAssetDir(frontendDist: string, appName: string = "") -> s
             }
         }
 
+        let macResourcesDist = "${exeDir}/../Resources/dist"
+
+        if Directory.exists(macResourcesDist) {
+            return macResourcesDist
+        }
+
+        let winResourcesDist = "${exeDir}/resources/dist"
+
+        if Directory.exists(winResourcesDist) {
+            return winResourcesDist
+        }
+
         let siblingDist = "${exeDir}/dist"
 
         if Directory.exists(siblingDist) {
@@ -391,7 +405,9 @@ export fn resolveBundleAssetDir(frontendDist: string, appName: string = "") -> s
 /// Lookup order:
 /// 1. `relPath` as given (local development / explicit path)
 /// 2. `<exe_dir>/../share/<appName>/<relPath>` (standard Linux `.deb` install layout)
-/// 3. `<exe_dir>/<relPath>` (portable `.tar.gz` / `AppImage` layout)
+/// 3. `<exe_dir>/../Resources/<relPath>` (macOS `.app` bundle layout)
+/// 4. `<exe_dir>/resources/<relPath>` (Windows portable / installer layout)
+/// 5. `<exe_dir>/<relPath>` (portable `.tar.gz` / `AppImage` / Windows sibling layout)
 export fn resolveBundleFile(relPath: string, appName: string = "") -> string {
     if File.exists(relPath) {
         return relPath
@@ -412,6 +428,18 @@ export fn resolveBundleFile(relPath: string, appName: string = "") -> string {
             if File.exists(shareFile) {
                 return shareFile
             }
+        }
+
+        let macResourcesFile = "${exeDir}/../Resources/${relPath}"
+
+        if File.exists(macResourcesFile) {
+            return macResourcesFile
+        }
+
+        let winResourcesFile = "${exeDir}/resources/${relPath}"
+
+        if File.exists(winResourcesFile) {
+            return winResourcesFile
         }
 
         let siblingFile = "${exeDir}/${relPath}"
@@ -446,6 +474,19 @@ export fn resolveBundleIcon(iconPath: string, appName: string = "") -> string {
     }
 
     if !exeDir.isEmpty && !targetName.isEmpty {
+        let iconBase = _baseNameOf(iconPath)
+        let macIcon = "${exeDir}/../Resources/${iconBase}"
+
+        if !iconBase.isEmpty && File.exists(macIcon) {
+            return macIcon
+        }
+
+        let winIcon = "${exeDir}/resources/${iconBase}"
+
+        if !iconBase.isEmpty && File.exists(winIcon) {
+            return winIcon
+        }
+
         let lower = iconPath.toLower()
         let svgIcon = "${exeDir}/../share/icons/hicolor/scalable/apps/${targetName}.svg"
 

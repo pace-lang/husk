@@ -946,17 +946,87 @@ void husk_native_scheme_finish_error(void* request_handle, const char* message) 
     delete handle;
 }
 
+struct HuskNativeFilterList {
+    std::vector<std::string> names;
+    std::vector<std::string> patterns;
+    std::vector<HuskNativeFileFilter> items;
+};
+
+HuskNativeFilterList* husk_native_filters_new(void) {
+    return new HuskNativeFilterList();
+}
+
+void husk_native_filters_add(HuskNativeFilterList* list, const char* name, const char* patterns) {
+    if (!list) return;
+    list->names.emplace_back(name ? name : "");
+    list->patterns.emplace_back(patterns ? patterns : "");
+    list->items.clear();
+    list->items.reserve(list->names.size());
+    for (size_t i = 0; i < list->names.size(); ++i) {
+        HuskNativeFileFilter f{};
+        f.name = list->names[i].c_str();
+        f.patterns = list->patterns[i].c_str();
+        list->items.push_back(f);
+    }
+}
+
+const HuskNativeFileFilter* husk_native_filters_data(const HuskNativeFilterList* list) {
+    if (!list || list->items.empty()) return nullptr;
+    return list->items.data();
+}
+
+int32_t husk_native_filters_count(const HuskNativeFilterList* list) {
+    return list ? static_cast<int32_t>(list->items.size()) : 0;
+}
+
+void husk_native_filters_free(HuskNativeFilterList* list) {
+    delete list;
+}
+
+static void apply_dialog_filters(
+    IFileDialog* dlg,
+    const HuskNativeFileFilter* filters,
+    int32_t filter_count
+) {
+    if (!dlg || !filters || filter_count <= 0) return;
+    std::vector<std::wstring> wide_names;
+    std::vector<std::wstring> wide_specs;
+    wide_names.reserve(static_cast<size_t>(filter_count));
+    wide_specs.reserve(static_cast<size_t>(filter_count));
+    for (int32_t i = 0; i < filter_count; ++i) {
+        std::string spec = filters[i].patterns ? filters[i].patterns : "";
+        for (char& ch : spec) {
+            if (ch == '|') ch = ';';
+        }
+        if (spec.empty()) continue;
+        std::string label = filters[i].name && filters[i].name[0] != '\0'
+            ? filters[i].name
+            : spec;
+        wide_names.push_back(utf8_to_wide(label));
+        wide_specs.push_back(utf8_to_wide(spec));
+    }
+    if (wide_specs.empty()) return;
+    std::vector<COMDLG_FILTERSPEC> com_specs;
+    com_specs.reserve(wide_specs.size());
+    for (size_t i = 0; i < wide_specs.size(); ++i) {
+        COMDLG_FILTERSPEC fs{};
+        fs.pszName = wide_names[i].c_str();
+        fs.pszSpec = wide_specs[i].c_str();
+        com_specs.push_back(fs);
+    }
+    dlg->SetFileTypes(static_cast<UINT>(com_specs.size()), com_specs.data());
+}
+
 char* husk_native_open_file_dialog(
     HuskNativeWindow* win,
     const char* title,
     const HuskNativeFileFilter* filters,
     int32_t filter_count
 ) {
-    (void)filters;
-    (void)filter_count;
     ComPtr<IFileOpenDialog> dlg;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&dlg)))) return nullptr;
     if (title && title[0] != '\0') dlg->SetTitle(utf8_to_wide(title).c_str());
+    apply_dialog_filters(dlg.Get(), filters, filter_count);
     if (SUCCEEDED(dlg->Show(win ? win->hwnd : nullptr))) {
         ComPtr<IShellItem> item;
         if (SUCCEEDED(dlg->GetResult(&item)) && item) {
@@ -977,14 +1047,13 @@ char* husk_native_open_files_dialog(
     const HuskNativeFileFilter* filters,
     int32_t filter_count
 ) {
-    (void)filters;
-    (void)filter_count;
     ComPtr<IFileOpenDialog> dlg;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&dlg)))) return nullptr;
     DWORD opts = 0;
     dlg->GetOptions(&opts);
     dlg->SetOptions(opts | FOS_ALLOWMULTISELECT);
     if (title && title[0] != '\0') dlg->SetTitle(utf8_to_wide(title).c_str());
+    apply_dialog_filters(dlg.Get(), filters, filter_count);
     if (SUCCEEDED(dlg->Show(win ? win->hwnd : nullptr))) {
         ComPtr<IShellItemArray> items;
         if (SUCCEEDED(dlg->GetResults(&items)) && items) {
@@ -1040,12 +1109,11 @@ char* husk_native_save_file_dialog(
     const HuskNativeFileFilter* filters,
     int32_t filter_count
 ) {
-    (void)filters;
-    (void)filter_count;
     ComPtr<IFileSaveDialog> dlg;
     if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&dlg)))) return nullptr;
     if (title && title[0] != '\0') dlg->SetTitle(utf8_to_wide(title).c_str());
     if (default_name && default_name[0] != '\0') dlg->SetFileName(utf8_to_wide(default_name).c_str());
+    apply_dialog_filters(dlg.Get(), filters, filter_count);
     if (SUCCEEDED(dlg->Show(win ? win->hwnd : nullptr))) {
         ComPtr<IShellItem> item;
         if (SUCCEEDED(dlg->GetResult(&item)) && item) {

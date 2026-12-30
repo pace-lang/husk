@@ -16,6 +16,7 @@ export class HuskConfig {
     var backgroundColor: string
     var icon: string
     var openExternalLinks: bool
+    var allowedIpcOrigins: List<string>
 
     /// Creates a `HuskConfig` with sensible desktop window defaults.
     fn init(
@@ -34,7 +35,8 @@ export class HuskConfig {
         initScript: string = "",
         backgroundColor: string = "",
         icon: string = "",
-        openExternalLinks: bool = true
+        openExternalLinks: bool = true,
+        allowedIpcOrigins: List<string> = []
     ) {
         self.title = title
         self.width = width
@@ -52,6 +54,7 @@ export class HuskConfig {
         self.backgroundColor = backgroundColor
         self.icon = icon
         self.openExternalLinks = openExternalLinks
+        self.allowedIpcOrigins = allowedIpcOrigins
     }
 
     /// Sets the window title.
@@ -137,6 +140,12 @@ export class HuskConfig {
     /// Opens external `http(s)://` popup/new-window links (`target="_blank"`) in the system browser when `true`.
     fn withOpenExternalLinks(enabled: bool = true) -> HuskConfig {
         self.openExternalLinks = enabled
+        return self
+    }
+
+    /// Restricts IPC calls (`window.husk.invoke` / bound functions) to the listed origins (empty allows all).
+    fn withAllowedIpcOrigins(origins: List<string>) -> HuskConfig {
+        self.allowedIpcOrigins = origins
         return self
     }
 }

@@ -39,6 +39,11 @@ import husk.platform.native.ffi {
     husk_native_destroy,
     husk_native_dispatch,
     husk_native_eval,
+    husk_native_filters_add,
+    husk_native_filters_count,
+    husk_native_filters_data,
+    husk_native_filters_free,
+    husk_native_filters_new,
     husk_native_focus,
     husk_native_free_string,
     husk_native_get_clipboard,
@@ -782,9 +787,26 @@ class NativeHuskBackend with HuskBackend {
         }
     }
 
-    fn openFileDialog(title: string, _filters: List<HuskFileFilter>) -> string? {
+    fn openFileDialog(title: string, filters: List<HuskFileFilter>) -> string? {
         unsafe {
-            let raw = husk_native_open_file_dialog(self._handle, title.asCStr(), null, 0.toI32())
+            let fl = husk_native_filters_new()
+
+            if fl != null {
+                for f in filters {
+                    husk_native_filters_add(fl, f.name.asCStr(), f.patterns.join("|").asCStr())
+                }
+            }
+
+            let raw = husk_native_open_file_dialog(
+                self._handle,
+                title.asCStr(),
+                husk_native_filters_data(fl),
+                husk_native_filters_count(fl)
+            )
+
+            if fl != null {
+                husk_native_filters_free(fl)
+            }
 
             if raw.isNull() {
                 return null
@@ -796,9 +818,26 @@ class NativeHuskBackend with HuskBackend {
         }
     }
 
-    fn openFilesDialog(title: string, _filters: List<HuskFileFilter>) -> List<string> {
+    fn openFilesDialog(title: string, filters: List<HuskFileFilter>) -> List<string> {
         unsafe {
-            let raw = husk_native_open_files_dialog(self._handle, title.asCStr(), null, 0.toI32())
+            let fl = husk_native_filters_new()
+
+            if fl != null {
+                for f in filters {
+                    husk_native_filters_add(fl, f.name.asCStr(), f.patterns.join("|").asCStr())
+                }
+            }
+
+            let raw = husk_native_open_files_dialog(
+                self._handle,
+                title.asCStr(),
+                husk_native_filters_data(fl),
+                husk_native_filters_count(fl)
+            )
+
+            if fl != null {
+                husk_native_filters_free(fl)
+            }
 
             if raw.isNull() {
                 return []
@@ -829,15 +868,27 @@ class NativeHuskBackend with HuskBackend {
         }
     }
 
-    fn saveFileDialog(title: string, defaultName: string, _filters: List<HuskFileFilter>) -> string? {
+    fn saveFileDialog(title: string, defaultName: string, filters: List<HuskFileFilter>) -> string? {
         unsafe {
+            let fl = husk_native_filters_new()
+
+            if fl != null {
+                for f in filters {
+                    husk_native_filters_add(fl, f.name.asCStr(), f.patterns.join("|").asCStr())
+                }
+            }
+
             let raw = husk_native_save_file_dialog(
                 self._handle,
                 title.asCStr(),
                 defaultName.asCStr(),
-                null,
-                0.toI32()
+                husk_native_filters_data(fl),
+                husk_native_filters_count(fl)
             )
+
+            if fl != null {
+                husk_native_filters_free(fl)
+            }
 
             if raw.isNull() {
                 return null

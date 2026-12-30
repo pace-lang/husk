@@ -5,6 +5,11 @@ import husk.ipc.reply { HuskReply }
 import std.json as json
 import std.json { JsonValue }
 
+fn _bindingShimJs(name: string) -> string {
+    let nameLit = json.encode(name)
+    return "window[${nameLit}] = function() { var args = Array.prototype.slice.call(arguments); return window.husk.invoke(${nameLit}, args.length <= 1 ? args[0] : args); };"
+}
+
 fn _syncBindingShims(p: Husk) -> Unit {
     if p.isClosed() {
         return
@@ -13,19 +18,11 @@ fn _syncBindingShims(p: Husk) -> Unit {
     var parts: List<string> = []
 
     for name in p._handlers.keys() {
-        let nameLit = json.encode(name)
-
-        parts.push(
-            "window[${nameLit}] = function(arg) { return window.husk.invoke(${nameLit}, arg); };"
-        )
+        parts.push(_bindingShimJs(name))
     }
 
     for name in p._asyncHandlers.keys() {
-        let nameLit = json.encode(name)
-
-        parts.push(
-            "window[${nameLit}] = function(arg) { return window.husk.invoke(${nameLit}, arg); };"
-        )
+        parts.push(_bindingShimJs(name))
     }
 
     p._backend.setBindingScript(parts.join("\n"))
@@ -34,9 +31,7 @@ fn _syncBindingShims(p: Husk) -> Unit {
 fn _installJsBindingShim(p: Husk, name: string) -> Unit {
     if !p.isClosed() {
         _syncBindingShims(p)
-        let nameLit = json.encode(name)
-        let shim = "window[${nameLit}] = function(arg) { return window.husk.invoke(${nameLit}, arg); };"
-        let _ = p._backend.eval(shim)
+        let _ = p._backend.eval(_bindingShimJs(name))
     }
 }
 

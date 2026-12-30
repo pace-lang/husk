@@ -223,6 +223,13 @@ void husk_native_scheme_finish_error(void* request_handle, const char* message);
 // Native Dialogs
 // ---------------------------------------------------------------------------
 
+typedef struct HuskNativeFilterList HuskNativeFilterList;
+HuskNativeFilterList* husk_native_filters_new(void);
+void husk_native_filters_add(HuskNativeFilterList* list, const char* name, const char* patterns);
+const HuskNativeFileFilter* husk_native_filters_data(const HuskNativeFilterList* list);
+int32_t husk_native_filters_count(const HuskNativeFilterList* list);
+void husk_native_filters_free(HuskNativeFilterList* list);
+
 char* husk_native_open_file_dialog(
     HuskNativeWindow* win,
     const char* title,

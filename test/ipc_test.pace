@@ -1,0 +1,440 @@
+import husk
+import husk.app { Husk, _handleScriptMessage, _rejectPendingEvalCallbacks }
+import husk.platform.backend { HuskBackend }
+import husk.scope.scope { extractUrlOrigin, isAllowedIpcOrigin }
+import husk.window.types { HuskFileFilter, HuskPosition, HuskSize }
+
+class MockHuskBackend with HuskBackend {
+    var closed: bool
+    var maximized: bool
+    var startDragCount: int
+    var maximizeCount: int
+    var unmaximizeCount: int
+    var currentUrl: string
+    var lastBindingScript: string
+    var evalCalls: List<string>
+
+    fn init() {
+        self.closed = false
+        self.maximized = false
+        self.startDragCount = 0
+        self.maximizeCount = 0
+        self.unmaximizeCount = 0
+        self.currentUrl = "app://localhost/index.html"
+        self.lastBindingScript = ""
+        self.evalCalls = []
+    }
+
+    fn runLoop() -> Unit {
+    }
+
+    fn terminate() -> Unit {
+        self.closed = true
+    }
+
+    fn isClosed() -> bool {
+        return self.closed
+    }
+
+    fn dispatch(task: () -> Unit) -> Unit {
+        task()
+    }
+
+    fn setTitle(_title: string) -> Unit {
+    }
+
+    fn setSize(_width: int, _height: int) -> Unit {
+    }
+
+    fn setMinSize(_width: int, _height: int) -> Unit {
+    }
+
+    fn setMaxSize(_width: int, _height: int) -> Unit {
+    }
+
+    fn getSize() -> HuskSize {
+        return HuskSize(width: 800, height: 600)
+    }
+
+    fn setPosition(_x: int, _y: int) -> Unit {
+    }
+
+    fn getPosition() -> HuskPosition {
+        return HuskPosition(x: 0, y: 0)
+    }
+
+    fn setResizable(_resizable: bool) -> Unit {
+    }
+
+    fn setDecorated(_decorated: bool) -> Unit {
+    }
+
+    fn setIcon(_path: string) -> Unit {
+    }
+
+    fn setAlwaysOnTop(_enabled: bool) -> Unit {
+    }
+
+    fn setSkipTaskbar(_enabled: bool) -> Unit {
+    }
+
+    fn setOpacity(_opacity: float) -> Unit {
+    }
+
+    fn maximize() -> Unit {
+        self.maximized = true
+        self.maximizeCount = self.maximizeCount + 1
+    }
+
+    fn unmaximize() -> Unit {
+        self.maximized = false
+        self.unmaximizeCount = self.unmaximizeCount + 1
+    }
+
+    fn minimize() -> Unit {
+    }
+
+    fn setFullscreen(_fullscreen: bool) -> Unit {
+    }
+
+    fn center() -> Unit {
+    }
+
+    fn show() -> Unit {
+    }
+
+    fn hide() -> Unit {
+    }
+
+    fn focus() -> Unit {
+    }
+
+    fn startDrag() -> Unit {
+        self.startDragCount = self.startDragCount + 1
+    }
+
+    fn isMaximized() -> bool {
+        return self.maximized
+    }
+
+    fn isFullscreen() -> bool {
+        return false
+    }
+
+    fn setBackgroundColor(_color: string) -> Unit {
+    }
+
+    fn openExternal(_url: string) -> bool {
+        return false
+    }
+
+    fn navigate(url: string) -> Unit {
+        self.currentUrl = url
+    }
+
+    fn setHtml(_html: string, _baseUrl: string) -> Unit {
+    }
+
+    fn reload() -> Unit {
+    }
+
+    fn goBack() -> Unit {
+    }
+
+    fn goForward() -> Unit {
+    }
+
+    fn stopLoading() -> Unit {
+    }
+
+    fn canGoBack() -> bool {
+        return false
+    }
+
+    fn canGoForward() -> bool {
+        return false
+    }
+
+    fn getTitle() -> string {
+        return "Mock"
+    }
+
+    fn getUrl() -> string {
+        return self.currentUrl
+    }
+
+    fn setZoom(_zoom: float) -> Unit {
+    }
+
+    fn getZoom() -> float {
+        return 1.0
+    }
+
+    fn openDevTools() -> Unit {
+    }
+
+    fn closeDevTools() -> Unit {
+    }
+
+    fn eval(js: string) -> Result<Unit, string> {
+        self.evalCalls.push(js)
+        return ok()
+    }
+
+    fn addInitScript(_js: string) -> Unit {
+    }
+
+    fn setBindingScript(js: string) -> Unit {
+        self.lastBindingScript = js
+    }
+
+    fn registerScheme(_scheme: string) -> Unit {
+    }
+
+    fn openFileDialog(_title: string, _filters: List<HuskFileFilter>) -> string? {
+        return null
+    }
+
+    fn openFilesDialog(_title: string, _filters: List<HuskFileFilter>) -> List<string> {
+        return []
+    }
+
+    fn openFolderDialog(_title: string) -> string? {
+        return null
+    }
+
+    fn saveFileDialog(_title: string, _defaultName: string, _filters: List<HuskFileFilter>) -> string? {
+        return null
+    }
+
+    fn alertDialog(_title: string, _message: string, _kind: string) -> Unit {
+    }
+
+    fn confirmDialog(_title: string, _message: string) -> bool {
+        return false
+    }
+
+    fn setClipboard(_text: string) -> Unit {
+    }
+
+    fn getClipboard() -> string? {
+        return null
+    }
+
+    fn setTray(_tooltip: string, _iconPath: string, _onShow: () -> Unit, _onQuit: () -> Unit) -> Unit {
+    }
+
+    fn removeTray() -> Unit {
+    }
+}
+
+fn main() {
+    // 1. Origin validation helpers
+    assert(
+        extractUrlOrigin("http://localhost:3000/foo?bar=1") == "http://localhost:3000",
+        "extractUrlOrigin should strip path and query"
+    )
+    assert(
+        extractUrlOrigin("APP://LocalHost/index.html") == "app://localhost",
+        "extractUrlOrigin should normalize scheme and host to lowercase"
+    )
+    assert(
+        isAllowedIpcOrigin("https://evil.example", []),
+        "empty allowedIpcOrigins should allow all origins"
+    )
+    assert(
+        isAllowedIpcOrigin("app://localhost/index.html", ["app://"]),
+        "scheme prefix should match app:// URLs"
+    )
+    assert(
+        isAllowedIpcOrigin("http://localhost:3000/page", ["http://localhost:3000"]),
+        "exact origin should match"
+    )
+    assert(
+        !isAllowedIpcOrigin("https://evil.example/x", ["app://", "http://localhost:3000"]),
+        "disallowed origin should be rejected"
+    )
+
+    // 2. Headless IPC dispatch via MockHuskBackend
+    let mock = MockHuskBackend()
+    let p = Husk(101, mock)
+
+    let _ = p
+        .bind("rawEcho", (paramsJson: string) -> string => {
+            return paramsJson
+        })
+        .bindString("greet", (name: string) -> string => {
+            return "Hello, ${name}!"
+        })
+        .bindResult("maybeFail", (paramsJson: string) -> Result<string, string> => {
+            if paramsJson == "true" {
+                return ok("\"all good\"")
+            }
+
+            return error("boom")
+        })
+
+    // Binding shim forwards multi-arg arrays
+    assert(
+        mock.lastBindingScript.contains("args.length <= 1 ? args[0] : args"),
+        "binding shim should support single and multi-arg invocation"
+    )
+
+    var unitCalls = 0
+    let _ = p.bindUnit("ping", () -> Unit => {
+        unitCalls = unitCalls + 1
+    })
+
+    var asyncParams = ""
+    let _ = p.bindAsync("asyncOp", (paramsJson: string, _reply: HuskReply) -> Unit => {
+        asyncParams = paramsJson
+    })
+
+    // Malformed JSON should be safely ignored
+    mock.evalCalls = []
+    _handleScriptMessage(p, "{not json")
+    assert(mock.evalCalls.len == 0, "malformed JSON should not trigger eval")
+
+    // Sync bind dispatch
+    _handleScriptMessage(p, "{\"id\":1,\"method\":\"rawEcho\",\"params\":42}")
+    assert(mock.evalCalls.len == 1, "rawEcho should emit one reply eval")
+    assert(
+        mock.evalCalls[0].contains("window.__huskResolve(1, \"42\");"),
+        "rawEcho should resolve with encoded JSON"
+    )
+
+    // bindString dispatch
+    mock.evalCalls = []
+    _handleScriptMessage(p, "{\"id\":2,\"method\":\"greet\",\"params\":\"Pace\"}")
+    assert(
+        mock.evalCalls[0].contains("window.__huskResolve(2,"),
+        "greet should resolve"
+    )
+    assert(
+        mock.evalCalls[0].contains("Hello, Pace!"),
+        "greet should include greeting text"
+    )
+
+    // bindResult ok & error
+    mock.evalCalls = []
+    _handleScriptMessage(p, "{\"id\":3,\"method\":\"maybeFail\",\"params\":true}")
+    assert(mock.evalCalls[0].contains("window.__huskResolve(3,"), "maybeFail(true) should resolve")
+    mock.evalCalls = []
+    _handleScriptMessage(p, "{\"id\":4,\"method\":\"maybeFail\",\"params\":false}")
+    assert(
+        mock.evalCalls[0].contains("window.__huskReject(4, \"boom\");"),
+        "maybeFail(false) should reject with error message"
+    )
+
+    // bindUnit dispatch
+    mock.evalCalls = []
+    _handleScriptMessage(p, "{\"id\":5,\"method\":\"ping\",\"params\":null}")
+    assert(unitCalls == 1, "bindUnit handler should run")
+    assert(
+        mock.evalCalls[0].contains("window.__huskResolve(5, \"null\");"),
+        "bindUnit should resolve with null"
+    )
+
+    // bindAsync dispatch
+    _handleScriptMessage(p, "{\"id\":6,\"method\":\"asyncOp\",\"params\":[\"a\",\"b\"]}")
+    assert(asyncParams == "[\"a\",\"b\"]", "bindAsync should receive serialized multi-arg array")
+
+    // Unknown method rejects
+    mock.evalCalls = []
+    _handleScriptMessage(p, "{\"id\":7,\"method\":\"doesNotExist\",\"params\":null}")
+    assert(
+        mock.evalCalls[0].contains("window.__huskReject(7, \"Unknown bound method: doesNotExist\");"),
+        "unknown method should reject"
+    )
+
+    // unbind removes handler
+    let _ = p.unbind("ping")
+    mock.evalCalls = []
+    _handleScriptMessage(p, "{\"id\":8,\"method\":\"ping\",\"params\":null}")
+    assert(
+        mock.evalCalls[0].contains("window.__huskReject(8,"),
+        "unbound method should reject as unknown"
+    )
+
+    // __drag & __toggleMaximize
+    _handleScriptMessage(p, "{\"__drag\":true}")
+    assert(mock.startDragCount == 1, "__drag should call startDrag()")
+
+    _handleScriptMessage(p, "{\"__toggleMaximize\":true}")
+    assert(mock.maximizeCount == 1 && mock.maximized, "first __toggleMaximize should maximize")
+    _handleScriptMessage(p, "{\"__toggleMaximize\":true}")
+    assert(
+        mock.unmaximizeCount == 1 && !mock.maximized,
+        "second __toggleMaximize should unmaximize"
+    )
+
+    // __evalId resolve & reject
+    var evalOkVal = ""
+    var evalErrVal = ""
+    p.evalAsync("1 + 1", (res: Result<string, string>) -> Unit => {
+        match res {
+            ok(v) => {
+                evalOkVal = v
+            }
+            error(_) => {
+                assert(false, "evalId 1 should resolve ok")
+                evalOkVal = ""
+            }
+        }
+    })
+    p.evalAsync("throw 'bad'", (res: Result<string, string>) -> Unit => {
+        match res {
+            ok(_) => {
+                assert(false, "evalId 2 should reject")
+            }
+            error(e) => {
+                evalErrVal = e
+                assert(true, "")
+            }
+        }
+    })
+    _handleScriptMessage(p, "{\"__evalId\":1,\"ok\":true,\"value\":\"2\"}")
+    _handleScriptMessage(p, "{\"__evalId\":2,\"ok\":false,\"value\":\"bad\"}")
+    assert(evalOkVal == "2", "__evalId ok should pass value to callback")
+    assert(evalErrVal == "bad", "__evalId error should pass error message to callback")
+    assert(p._evalCallbacks.len == 0, "settled __evalId callbacks should be removed")
+
+    // _rejectPendingEvalCallbacks rejects and clears remaining callbacks
+    var closeRejectedMsg = ""
+    p.evalAsync("pending()", (res: Result<string, string>) -> Unit => {
+        match res {
+            ok(_) => {
+                assert(false, "pending eval should be rejected on close")
+            }
+            error(e) => {
+                closeRejectedMsg = e
+                assert(true, "")
+            }
+        }
+    })
+    assert(p._evalCallbacks.len == 1, "pending eval should be registered")
+    _rejectPendingEvalCallbacks(p, "Husk window closed before eval completed")
+    assert(
+        closeRejectedMsg.contains("closed"),
+        "_rejectPendingEvalCallbacks should deliver error message"
+    )
+    assert(p._evalCallbacks.len == 0, "_rejectPendingEvalCallbacks should clear map")
+
+    // Origin enforcement inside _handleScriptMessage
+    p._allowedIpcOrigins = ["app://"]
+    mock.currentUrl = "https://untrusted.example/page"
+    mock.evalCalls = []
+    _handleScriptMessage(p, "{\"id\":9,\"method\":\"rawEcho\",\"params\":123}")
+    assert(
+        mock.evalCalls[0].contains("window.__huskReject(9,") &&
+            mock.evalCalls[0].contains("disallowed origin"),
+        "disallowed origin should reject IPC call"
+    )
+    mock.currentUrl = "app://localhost/index.html"
+    mock.evalCalls = []
+    _handleScriptMessage(p, "{\"id\":10,\"method\":\"rawEcho\",\"params\":123}")
+    assert(
+        mock.evalCalls[0].contains("window.__huskResolve(10, \"123\");"),
+        "allowed origin should dispatch IPC call"
+    )
+}

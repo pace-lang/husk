@@ -6,6 +6,9 @@
 
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
+#if __has_include(<UniformTypeIdentifiers/UniformTypeIdentifiers.h>)
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 
@@ -865,6 +868,123 @@ void husk_native_scheme_finish_error(void* request_handle, const char* message) 
     [task didFailWithError:err];
 }
 
+struct HuskNativeFilterList {
+    HuskNativeFileFilter* items;
+    char** owned_strings;
+    int32_t count;
+    int32_t cap;
+    int32_t str_count;
+    int32_t str_cap;
+};
+
+static char* husk_cstrdup(const char* s) {
+    if (!s) s = "";
+    size_t len = strlen(s);
+    char* copy = (char*)malloc(len + 1);
+    if (copy) memcpy(copy, s, len + 1);
+    return copy;
+}
+
+HuskNativeFilterList* husk_native_filters_new(void) {
+    return (HuskNativeFilterList*)calloc(1, sizeof(HuskNativeFilterList));
+}
+
+void husk_native_filters_add(HuskNativeFilterList* list, const char* name, const char* patterns) {
+    if (!list) return;
+    if (list->count >= list->cap) {
+        int32_t next_cap = list->cap == 0 ? 4 : list->cap * 2;
+        HuskNativeFileFilter* next = (HuskNativeFileFilter*)realloc(
+            list->items,
+            (size_t)next_cap * sizeof(HuskNativeFileFilter)
+        );
+        if (!next) return;
+        list->items = next;
+        list->cap = next_cap;
+    }
+    if (list->str_count + 2 > list->str_cap) {
+        int32_t next_cap = list->str_cap == 0 ? 8 : list->str_cap * 2;
+        char** next = (char**)realloc(list->owned_strings, (size_t)next_cap * sizeof(char*));
+        if (!next) return;
+        list->owned_strings = next;
+        list->str_cap = next_cap;
+    }
+    char* name_copy = husk_cstrdup(name);
+    char* pat_copy = husk_cstrdup(patterns);
+    if (!name_copy || !pat_copy) {
+        free(name_copy);
+        free(pat_copy);
+        return;
+    }
+    list->owned_strings[list->str_count++] = name_copy;
+    list->owned_strings[list->str_count++] = pat_copy;
+    list->items[list->count].name = name_copy;
+    list->items[list->count].patterns = pat_copy;
+    list->count++;
+}
+
+const HuskNativeFileFilter* husk_native_filters_data(const HuskNativeFilterList* list) {
+    return list ? list->items : NULL;
+}
+
+int32_t husk_native_filters_count(const HuskNativeFilterList* list) {
+    return list ? list->count : 0;
+}
+
+void husk_native_filters_free(HuskNativeFilterList* list) {
+    if (!list) return;
+    for (int32_t i = 0; i < list->str_count; i++) {
+        free(list->owned_strings[i]);
+    }
+    free(list->owned_strings);
+    free(list->items);
+    free(list);
+}
+
+static void husk_apply_panel_filters(
+    NSSavePanel* panel,
+    const HuskNativeFileFilter* filters,
+    int32_t filter_count
+) {
+    if (!panel || !filters || filter_count <= 0) return;
+    NSMutableArray<NSString*>* exts = [NSMutableArray array];
+    BOOL allowAll = NO;
+    for (int32_t i = 0; i < filter_count; i++) {
+        const char* raw = filters[i].patterns;
+        if (!raw || raw[0] == '\0') continue;
+        NSArray<NSString*>* parts = [husk_ns(raw) componentsSeparatedByString:@"|"];
+        for (NSString* part in parts) {
+            NSString* pat = [part stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+            if (pat.length == 0) continue;
+            if ([pat isEqualToString:@"*"] || [pat isEqualToString:@"*.*"]) {
+                allowAll = YES;
+                break;
+            }
+            if ([pat hasPrefix:@"*."]) pat = [pat substringFromIndex:2];
+            else if ([pat hasPrefix:@"."]) pat = [pat substringFromIndex:1];
+            if (pat.length > 0 && ![exts containsObject:pat]) {
+                [exts addObject:pat];
+            }
+        }
+        if (allowAll) break;
+    }
+    if (allowAll || exts.count == 0) return;
+    if (@available(macOS 11.0, *)) {
+        NSMutableArray<UTType*>* types = [NSMutableArray array];
+        for (NSString* ext in exts) {
+            UTType* t = [UTType typeWithFilenameExtension:ext];
+            if (t) [types addObject:t];
+        }
+        if (types.count > 0) {
+            panel.allowedContentTypes = types;
+        }
+    } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        panel.allowedFileTypes = exts;
+#pragma clang diagnostic pop
+    }
+}
+
 char* husk_native_open_file_dialog(
     HuskNativeWindow* win,
     const char* title,
@@ -872,13 +992,12 @@ char* husk_native_open_file_dialog(
     int32_t filter_count
 ) {
     (void)win;
-    (void)filters;
-    (void)filter_count;
     NSOpenPanel* panel = [NSOpenPanel openPanel];
     panel.canChooseFiles = YES;
     panel.canChooseDirectories = NO;
     panel.allowsMultipleSelection = NO;
     if (title && title[0] != '\0') panel.title = husk_ns(title);
+    husk_apply_panel_filters(panel, filters, filter_count);
     if ([panel runModal] == NSModalResponseOK && panel.URL) {
         return husk_strdup_ns(panel.URL.path);
     }
@@ -892,13 +1011,12 @@ char* husk_native_open_files_dialog(
     int32_t filter_count
 ) {
     (void)win;
-    (void)filters;
-    (void)filter_count;
     NSOpenPanel* panel = [NSOpenPanel openPanel];
     panel.canChooseFiles = YES;
     panel.canChooseDirectories = NO;
     panel.allowsMultipleSelection = YES;
     if (title && title[0] != '\0') panel.title = husk_ns(title);
+    husk_apply_panel_filters(panel, filters, filter_count);
     if ([panel runModal] == NSModalResponseOK && panel.URLs.count > 0) {
         NSMutableArray<NSString*>* paths = [NSMutableArray array];
         for (NSURL* u in panel.URLs) {
@@ -930,11 +1048,10 @@ char* husk_native_save_file_dialog(
     int32_t filter_count
 ) {
     (void)win;
-    (void)filters;
-    (void)filter_count;
     NSSavePanel* panel = [NSSavePanel savePanel];
     if (title && title[0] != '\0') panel.title = husk_ns(title);
     if (default_name && default_name[0] != '\0') panel.nameFieldStringValue = husk_ns(default_name);
+    husk_apply_panel_filters(panel, filters, filter_count);
     if ([panel runModal] == NSModalResponseOK && panel.URL) {
         return husk_strdup_ns(panel.URL.path);
     }

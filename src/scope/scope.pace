@@ -5,3 +5,70 @@ export fn isAllowedExternalUrl(uri: string) -> bool {
     let lower = uri.toLower()
     return lower.startsWith("http://") || lower.startsWith("https://")
 }
+
+/// Extracts `scheme://host[:port]` from a URL (lowercased), or `""` if not a hierarchical URL.
+export fn extractUrlOrigin(uri: string) -> string {
+    let lower = uri.trim().toLower()
+    let sep = lower.indexOf("://")
+
+    if sep < 0 {
+        return ""
+    }
+
+    let afterScheme = sep + 3
+    let rest = lower.slice(afterScheme, lower.len)
+    let slashIdx = rest.indexOf("/")
+    let qIdx = rest.indexOf("?")
+    let hashIdx = rest.indexOf("#")
+    var end = rest.len
+
+    if slashIdx >= 0 && slashIdx < end {
+        end = slashIdx
+    }
+
+    if qIdx >= 0 && qIdx < end {
+        end = qIdx
+    }
+
+    if hashIdx >= 0 && hashIdx < end {
+        end = hashIdx
+    }
+
+    return lower.slice(0, afterScheme + end)
+}
+
+/// Returns `true` if `pageUrl` is permitted to invoke IPC handlers under `allowedOrigins`.
+/// An empty `allowedOrigins` list permits all origins (default).
+/// Entries may be `"*"`, a scheme prefix like `"app://"`, or a full origin like `"http://localhost:3000"`.
+export fn isAllowedIpcOrigin(pageUrl: string, allowedOrigins: List<string>) -> bool {
+    if allowedOrigins.len == 0 {
+        return true
+    }
+
+    let lowerUrl = pageUrl.trim().toLower()
+    let origin = extractUrlOrigin(lowerUrl)
+
+    for entry in allowedOrigins {
+        let pat = entry.trim().toLower()
+
+        if pat.isEmpty {
+            continue
+        }
+
+        if pat == "*" {
+            return true
+        }
+
+        if pat.endsWith("://") && lowerUrl.startsWith(pat) {
+            return true
+        }
+
+        let patOrigin = extractUrlOrigin(pat)
+
+        if !patOrigin.isEmpty && !origin.isEmpty && origin == patOrigin {
+            return true
+        }
+    }
+
+    return false
+}
