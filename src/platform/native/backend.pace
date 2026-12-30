@@ -73,6 +73,8 @@ import husk.platform.native.ffi {
     husk_native_save_file_dialog,
     husk_native_scheme_finish,
     husk_native_scheme_finish_error,
+    husk_native_scheme_finish_with_response,
+    husk_native_scheme_request_get_method,
     husk_native_set_always_on_top,
     husk_native_set_background_color,
     husk_native_set_binding_script,
@@ -241,30 +243,67 @@ fn _onSchemeRequest(
         return
     }
 
+    let method = unsafe {
+        let raw = husk_native_scheme_request_get_method(requestHandle)
+
+        if raw.isNull() {
+            "GET"
+        } else {
+            let m = raw.toString()
+            husk_native_free_string(raw)
+            m
+        }
+    }
+
     let req = HuskSchemeRequest(
         scheme.toString(),
         path.toString(),
         query.toString(),
-        uri.toString()
+        uri.toString(),
+        method
     )
 
     match cb!.onSchemeRequest(req) {
         ok(asset) => {
-            unsafe {
-                if asset.data != null {
-                    let b = asset.data!
+            var headerLines: List<string> = []
 
-                    husk_native_scheme_finish(
+            for k in asset.headers.keys() {
+                let vOpt = asset.headers.get(k)
+
+                if vOpt != null {
+                    headerLines.push("${k}: ${vOpt!}")
+                }
+            }
+
+            let headersCrlf = headerLines.join("\r\n")
+
+            unsafe {
+                let ptr = if asset.data != null {
+                    asset.data!.asPtr()
+                } else {
+                    asset.content.asCStr().asPtr()
+                }
+
+                let len = if asset.data != null {
+                    asset.data!.len.toU64()
+                } else {
+                    asset.content.byteLen.toU64()
+                }
+
+                if asset.status != 200 || headerLines.len > 0 {
+                    husk_native_scheme_finish_with_response(
                         requestHandle,
-                        b.asPtr(),
-                        b.len.toU64(),
-                        asset.mimeType.asCStr()
+                        ptr,
+                        len,
+                        asset.mimeType.asCStr(),
+                        asset.status.toI32(),
+                        headersCrlf.asCStr()
                     )
                 } else {
                     husk_native_scheme_finish(
                         requestHandle,
-                        asset.content.asCStr().asPtr(),
-                        asset.content.byteLen.toU64(),
+                        ptr,
+                        len,
                         asset.mimeType.asCStr()
                     )
                 }

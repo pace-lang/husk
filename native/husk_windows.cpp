@@ -909,11 +909,52 @@ void husk_native_register_scheme(HuskNativeWindow* win, const char* scheme) {
     }
 }
 
+char* husk_native_scheme_request_get_method(void* request_handle) {
+    if (!request_handle) return nullptr;
+    auto* handle = static_cast<SchemeRequestHandle*>(request_handle);
+    ComPtr<ICoreWebView2WebResourceRequest> req;
+    if (FAILED(handle->args->get_Request(&req)) || !req) return nullptr;
+    LPWSTR raw_method = nullptr;
+    if (FAILED(req->get_Method(&raw_method)) || !raw_method) return nullptr;
+    char* out = wide_to_utf8_dup(raw_method);
+    CoTaskMemFree(raw_method);
+    return out;
+}
+
+static const wchar_t* http_reason_phrase(int32_t status_code) {
+    switch (status_code) {
+        case 200: return L"OK";
+        case 201: return L"Created";
+        case 204: return L"No Content";
+        case 301: return L"Moved Permanently";
+        case 302: return L"Found";
+        case 304: return L"Not Modified";
+        case 400: return L"Bad Request";
+        case 401: return L"Unauthorized";
+        case 403: return L"Forbidden";
+        case 404: return L"Not Found";
+        case 405: return L"Method Not Allowed";
+        case 500: return L"Internal Server Error";
+        default: return L"OK";
+    }
+}
+
 void husk_native_scheme_finish(
     void* request_handle,
     const uint8_t* data,
     size_t len,
     const char* mime_type
+) {
+    husk_native_scheme_finish_with_response(request_handle, data, len, mime_type, 200, nullptr);
+}
+
+void husk_native_scheme_finish_with_response(
+    void* request_handle,
+    const uint8_t* data,
+    size_t len,
+    const char* mime_type,
+    int32_t status_code,
+    const char* headers_crlf
 ) {
     if (!request_handle) return;
     auto* handle = static_cast<SchemeRequestHandle*>(request_handle);
@@ -927,9 +968,19 @@ void husk_native_scheme_finish(
     }
     ComPtr<IStream> stream;
     CreateStreamOnHGlobal(mem, TRUE, &stream);
+    int32_t code = status_code > 0 ? status_code : 200;
     std::wstring headers = L"Content-Type: " + utf8_to_wide(mime_type ? mime_type : "application/octet-stream");
+    if (headers_crlf && headers_crlf[0] != '\0') {
+        headers += L"\r\n";
+        headers += utf8_to_wide(headers_crlf);
+    }
     ComPtr<ICoreWebView2WebResourceResponse> resp;
-    if (SUCCEEDED(handle->env->CreateWebResourceResponse(stream.Get(), 200, L"OK", headers.c_str(), &resp)) && resp) {
+    if (SUCCEEDED(handle->env->CreateWebResourceResponse(
+            stream.Get(),
+            code,
+            http_reason_phrase(code),
+            headers.c_str(),
+            &resp)) && resp) {
         handle->args->put_Response(resp.Get());
     }
     delete handle;

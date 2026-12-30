@@ -90,7 +90,16 @@ export extern "C" {
     fn husk_native_add_init_script(win: Ptr, js: CStr) -> Unit
     fn husk_native_set_binding_script(win: Ptr, js: CStr) -> Unit
     fn husk_native_register_scheme(win: Ptr, scheme: CStr) -> Unit
+    fn husk_native_scheme_request_get_method(requestHandle: Ptr) -> CStr
     fn husk_native_scheme_finish(requestHandle: Ptr, data: Ptr, len: u64, mimeType: CStr) -> Unit
+    fn husk_native_scheme_finish_with_response(
+        requestHandle: Ptr,
+        data: Ptr,
+        len: u64,
+        mimeType: CStr,
+        statusCode: c_int,
+        headersCrlf: CStr
+    ) -> Unit
     fn husk_native_scheme_finish_error(requestHandle: Ptr, message: CStr) -> Unit
     fn husk_native_filters_new() -> Ptr
     fn husk_native_filters_add(list: Ptr, name: CStr, patterns: CStr) -> Unit
@@ -214,7 +223,16 @@ export extern "C" {
     fn husk_native_add_init_script(win: Ptr, js: CStr) -> Unit
     fn husk_native_set_binding_script(win: Ptr, js: CStr) -> Unit
     fn husk_native_register_scheme(win: Ptr, scheme: CStr) -> Unit
+    fn husk_native_scheme_request_get_method(requestHandle: Ptr) -> CStr
     fn husk_native_scheme_finish(requestHandle: Ptr, data: Ptr, len: u64, mimeType: CStr) -> Unit
+    fn husk_native_scheme_finish_with_response(
+        requestHandle: Ptr,
+        data: Ptr,
+        len: u64,
+        mimeType: CStr,
+        statusCode: c_int,
+        headersCrlf: CStr
+    ) -> Unit
     fn husk_native_scheme_finish_error(requestHandle: Ptr, message: CStr) -> Unit
     fn husk_native_filters_new() -> Ptr
     fn husk_native_filters_add(list: Ptr, name: CStr, patterns: CStr) -> Unit

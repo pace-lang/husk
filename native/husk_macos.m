@@ -840,19 +840,54 @@ void husk_native_register_scheme(HuskNativeWindow* win, const char* scheme) {
     [win->config setURLSchemeHandler:win->scheme_handler forURLScheme:husk_ns(scheme)];
 }
 
+char* husk_native_scheme_request_get_method(void* request_handle) {
+    if (!request_handle) return husk_strdup_ns(@"GET");
+    id<WKURLSchemeTask> task = (__bridge id<WKURLSchemeTask>)request_handle;
+    NSString* method = task.request.HTTPMethod ?: @"GET";
+    return husk_strdup_ns(method);
+}
+
 void husk_native_scheme_finish(
     void* request_handle,
     const uint8_t* data,
     size_t len,
     const char* mime_type
 ) {
+    husk_native_scheme_finish_with_response(request_handle, data, len, mime_type, 200, NULL);
+}
+
+void husk_native_scheme_finish_with_response(
+    void* request_handle,
+    const uint8_t* data,
+    size_t len,
+    const char* mime_type,
+    int32_t status_code,
+    const char* headers_crlf
+) {
     if (!request_handle) return;
     id<WKURLSchemeTask> task = (__bridge_transfer id<WKURLSchemeTask>)request_handle;
     NSString* mime = mime_type ? husk_ns(mime_type) : @"application/octet-stream";
-    NSURLResponse* resp = [[NSURLResponse alloc] initWithURL:task.request.URL
-                                                    MIMEType:mime
-                                       expectedContentLength:(NSInteger)len
-                                            textEncodingName:@"utf-8"];
+    int32_t code = status_code > 0 ? status_code : 200;
+    NSMutableDictionary<NSString*, NSString*>* headers = [NSMutableDictionary dictionary];
+    headers[@"Content-Type"] = mime;
+    if (headers_crlf && headers_crlf[0] != '\0') {
+        NSArray<NSString*>* lines = [husk_ns(headers_crlf) componentsSeparatedByString:@"\r\n"];
+        for (NSString* line in lines) {
+            NSRange colon = [line rangeOfString:@":"];
+            if (colon.location == NSNotFound) continue;
+            NSString* key = [[line substringToIndex:colon.location]
+                stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+            NSString* val = [[line substringFromIndex:colon.location + 1]
+                stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+            if (key.length > 0) {
+                headers[key] = val;
+            }
+        }
+    }
+    NSHTTPURLResponse* resp = [[NSHTTPURLResponse alloc] initWithURL:task.request.URL
+                                                          statusCode:(NSInteger)code
+                                                         HTTPVersion:@"HTTP/1.1"
+                                                        headerFields:headers];
     [task didReceiveResponse:resp];
     if (data && len > 0) {
         [task didReceiveData:[NSData dataWithBytes:data length:len]];

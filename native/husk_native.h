@@ -211,11 +211,20 @@ void husk_native_set_binding_script(HuskNativeWindow* win, const char* js);
 // ---------------------------------------------------------------------------
 
 void husk_native_register_scheme(HuskNativeWindow* win, const char* scheme);
+char* husk_native_scheme_request_get_method(void* request_handle);
 void husk_native_scheme_finish(
     void* request_handle,
     const uint8_t* data,
     size_t len,
     const char* mime_type
+);
+void husk_native_scheme_finish_with_response(
+    void* request_handle,
+    const uint8_t* data,
+    size_t len,
+    const char* mime_type,
+    int32_t status_code,
+    const char* headers_crlf
 );
 void husk_native_scheme_finish_error(void* request_handle, const char* message);
 
