@@ -1002,8 +1002,8 @@ static void apply_dialog_filters(
         std::string label = filters[i].name && filters[i].name[0] != '\0'
             ? filters[i].name
             : spec;
-        wide_names.push_back(utf8_to_wide(label));
-        wide_specs.push_back(utf8_to_wide(spec));
+        wide_names.push_back(utf8_to_wide(label.c_str()));
+        wide_specs.push_back(utf8_to_wide(spec.c_str()));
     }
     if (wide_specs.empty()) return;
     std::vector<COMDLG_FILTERSPEC> com_specs;
