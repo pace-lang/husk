@@ -145,14 +145,45 @@ cd my-app
 husk dev
 ```
 
+## Examples & Benchmarks
+
+Husk ships with two real-world desktop apps under [`./example/`](./example/) — not toy hello-worlds:
+
+- **[UniPace](./example/unipace)** — Desktop office suite (Docs, Sheets with formulas, Slides) built with **SolidJS + Tailwind CSS**.
+- **[Paceman](./example/paceman)** — API client & HTTP/HTTPS traffic inspector built with **TanStack Start + Tailwind + shadcn/ui + SQLite3 (FTS5) + native proxy**.
+
+### Measured Size & Build Time
+
+| Metric | UniPace | Paceman |
+| --- | ---: | ---: |
+| **Native binary** (`pace build`, release, stripped) | **728 KB** (745,264 B) | **1.95 MB** (2,042,848 B) |
+| **Frontend assets** (`web/dist/client`) | **1.86 MB** (1,954,107 B) | **873 KB** (893,867 B) |
+| **`.deb` package** (`build/bundle/`) | **791 KB** | **1.04 MB** |
+| **Portable archive / AppImage** | **918 KB** (`.tar.gz`) | **2.01 MB** (`.AppImage`) |
+| **Frontend build** (`bun run --cwd web build`) | **0.95s** | **2.58s** |
+| **Native build** (`pace build`) | **1.29s** | **3.65s** |
+| **Total build time** | **2.24s** | **6.23s** |
+
+> For comparison, a blank Electron app typically ships **150–250 MB** before you add your own UI or backend. Because Husk uses the OS native WebView and compiles Pace directly to a stripped native executable, even a full office suite (`UniPace`) or a SQLite-backed API client + proxy (`Paceman`) packages into **~0.8–2.0 MB** and compiles in seconds.
+
+**Environment:** `pace 0.5.0`, Linux 7.0.0 x86_64, AMD Ryzen 7 7730U (16 threads).
+
+Reproduce locally:
+
+```bash
+cd example/unipace   # or example/paceman
+bun run --cwd web build && pace build
+ls -lh build/unipace # or build/paceman
+```
+
 ## API Overview
 
-- `HuskConfig` & `HuskManifest`: fluent window configuration (`withTitle`, `withSize`, `withMinSize`, `withResizable`, `withDecorated`, `withMaximized`, `withFullscreen`, `withCentered`, `withDevTools`, `withUserAgent`, `withInitScript`, `withBackgroundColor`) and `[tool.husk]` TOML manifest loading (`HuskManifest.load`, `Husk.openApp`).
-- `Husk.create(config)` & Window Controls: `setTitle`, `setSize`, `setMinSize`, `setResizable`, `setDecorated`, `setBackgroundColor`, `maximize`, `unmaximize`, `minimize`, `setFullscreen`, `center`, `show`, `hide`.
-- Navigation & Scripts: `navigate(url)`, `setHtml(html)`, `setHtmlWithBase(html, baseUrl)`, `reload()`, `goBack()`, `goForward()`, `stopLoading()`, `canGoBack()`, `canGoForward()`, `getTitle()`, `getUrl()`, `addInitScript(js)`.
-- Two-way IPC & Events: `bind`, `bindString`, `bindUnit`, `bindJson`, `bindResult`, `bindAsync`, `bindJsonAsync` (with thread-safe `HuskReply`), `unbind`, `emit(event, payloadJson)`, `emitJson(event, payload)` (`window.husk.on(event, fn)`), `onClose`, `onTitleChanged`, `onNewWindow`, `eval(js)`, `evalAsync(js, callback)`, `dispatch(task)`.
-- Native Dialogs & Clipboard: `openFileDialog`, `openFolderDialog`, `saveFileDialog`, `alertDialog`, `confirmDialog`, `getClipboard`, `setClipboard`.
-- Custom URI Schemes: `registerScheme(scheme, handler)`, `registerSchemeRequest(scheme, handler)` (`HuskSchemeRequest`), `serveDirectory(scheme, rootDir)`, and `serveSpaDirectory(scheme, rootDir, spaEntry = "index.html")` with `HuskAsset` (`fromBytes`), `mimeTypeForPath`, and path-traversal / NUL-byte protection.
+- `HuskConfig` & `HuskManifest`: fluent window configuration (`withTitle`, `withSize`, `withMinSize`, `withMaxSize`, `withResizable`, `withDecorated`, `withMaximized`, `withFullscreen`, `withCentered`, `withDevTools`, `withUserAgent`, `withInitScript`, `withBackgroundColor`, `withAllowedIpcOrigins`) and `[tool.husk]` TOML manifest loading (`HuskManifest.load`, `Husk.openApp`).
+- `Husk.create(config)` & Window Controls: `setTitle`, `setSize`, `setMinSize`, `setMaxSize`, `setPosition`, `setResizable`, `setDecorated`, `setAlwaysOnTop`, `setSkipTaskbar`, `setOpacity`, `setBackgroundColor`, `maximize`, `unmaximize`, `minimize`, `setFullscreen`, `center`, `show`, `hide`, `focus`, `startDrag`.
+- Navigation & Scripts: `navigate(url)`, `setHtml(html)`, `setHtmlWithBase(html, baseUrl)`, `reload()`, `goBack()`, `goForward()`, `stopLoading()`, `canGoBack()`, `canGoForward()`, `getTitle()`, `getUrl()`, `setZoom()`, `getZoom()`, `addInitScript(js)`.
+- Two-way IPC & Events: `bind`, `bindString`, `bindUnit`, `bindJson`, `bindResult`, `bindAsync`, `bindJsonAsync` (with thread-safe `HuskReply`), `unbind`, `emit(event, payloadJson)`, `emitJson(event, payload)` (`window.husk.on(event, fn)`), `onClose`, `onBeforeClose`, `onTitleChanged`, `onNewWindow`, `onResize`, `onMove`, `onFocus`, `onBlur`, `eval(js)`, `evalAsync(js, callback)`, `dispatch(task)`.
+- Native Dialogs, Clipboard & System Tray: `openFileDialog`, `openFilesDialog`, `openFolderDialog`, `saveFileDialog`, `alertDialog`, `confirmDialog`, `getClipboard`, `setClipboard`, `setTray`, `removeTray`.
+- Custom URI Schemes: `registerScheme(scheme, handler)`, `registerSchemeRequest(scheme, handler)` (`HuskSchemeRequest`), `serveDirectory(scheme, rootDir)`, and `serveSpaDirectory(scheme, rootDir, spaEntry = "index.html")` with `HuskAsset` (`fromBytes`, `json`, `withStatus`, `withHeader`, `withCacheControl`, `withETag`), `mimeTypeForPath`, and path-traversal / NUL-byte protection.
 - Lifecycle: `run()`, `terminate()`, `isClosed()`.
 
 ## License

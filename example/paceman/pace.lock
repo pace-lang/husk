@@ -3,6 +3,7 @@ version = 1
 [packages.husk]
 version = "0.1.0"
 source = "local+../.."
+checksum = "122370b233366ef1d0d1877d17c73bf7c7921127d4ea26e98499928a7201c603"
 
 [packages.sqlite]
 version = "1.0.0"

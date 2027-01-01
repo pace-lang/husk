@@ -28,19 +28,28 @@ fn _syncBindingShims(p: Husk) -> Unit {
     p._backend.setBindingScript(parts.join("\n"))
 }
 
-fn _installJsBindingShim(p: Husk, name: string) -> Unit {
+fn _installJsBindingShim(p: Husk, name: string, scriptChanged: bool) -> Unit {
     if !p.isClosed() {
-        _syncBindingShims(p)
-        let _ = p._backend.eval(_bindingShimJs(name))
+        if scriptChanged {
+            _syncBindingShims(p)
+        }
+
+        // Skip live eval before any page is loaded; _bindingScript is flushed on navigate/setHtml/runLoop.
+        if !p._backend.getUrl().isEmpty {
+            let _ = p._backend.eval(_bindingShimJs(name))
+        }
     }
 }
 
 fn _uninstallJsBindingShim(p: Husk, name: string) -> Unit {
     if !p.isClosed() {
         _syncBindingShims(p)
-        let nameLit = json.encode(name)
-        let js = "try { delete window[${nameLit}]; } catch (_) {}"
-        let _ = p._backend.eval(js)
+
+        if !p._backend.getUrl().isEmpty {
+            let nameLit = json.encode(name)
+            let js = "try { delete window[${nameLit}]; } catch (_) {}"
+            let _ = p._backend.eval(js)
+        }
     }
 }
 
@@ -96,17 +105,19 @@ export extension HuskIpcExt on Husk {
 
     /// Binds a `Result`-returning Pace handler under `name`; `Err(msg)` rejects the JS `Promise`.
     fn bindResult(name: string, handler: (string) -> Result<string, string>) -> Husk {
+        let existed = self._handlers.get(name) != null || self._asyncHandlers.get(name) != null
         let _ = self._asyncHandlers.remove(name)
         self._handlers[name] = handler
-        _installJsBindingShim(self, name)
+        _installJsBindingShim(self, name, !existed)
         return self
     }
 
     /// Binds a non-blocking handler under `name` that resolves/rejects via `HuskReply` from any thread or actor.
     fn bindAsync(name: string, handler: (string, HuskReply) -> Unit) -> Husk {
+        let existed = self._handlers.get(name) != null || self._asyncHandlers.get(name) != null
         let _ = self._handlers.remove(name)
         self._asyncHandlers[name] = handler
-        _installJsBindingShim(self, name)
+        _installJsBindingShim(self, name, !existed)
         return self
     }
 
